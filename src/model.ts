@@ -1,0 +1,162 @@
+// Il modello dei dati: tutto quello che l'app salva nel repository privato.
+
+export type Kind = 'out' | 'in';
+
+export interface Category {
+  id: string;
+  name: string;
+  color: string;
+  kind: Kind;
+  subs: string[];
+}
+
+export interface Tx {
+  id: string;
+  date: string; // AAAA-MM-GG
+  amount: number; // sempre positivo: il segno lo dà kind
+  kind: Kind;
+  catId: string;
+  sub?: string;
+  method?: string;
+  note?: string;
+  source?: 'manual' | 'applepay' | 'auto';
+  createdAt: string;
+  updatedAt: string;
+  deleted?: boolean;
+}
+
+export interface Settings {
+  name: string;
+  incomeFixed: number;
+  payDay: number; // 1..28, oppure 0 = ultimo giorno del mese
+  onboarded: boolean;
+  zeroEmptyDays: boolean;
+  startPeriod?: { start: string; available: number; at: string };
+  updatedAt: string;
+}
+
+export interface DB {
+  version: 1;
+  settings: Settings;
+  categories: Category[];
+  transactions: Tx[];
+  budgets: Record<string, number>;
+}
+
+export const METHODS = ['Apple Pay', 'Carta', 'Contanti', 'Bonifico'];
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: 'spesa', name: 'Spesa', color: '#C6EBD9', kind: 'out', subs: ['Supermercato', 'Mercato', 'Panetteria'] },
+  { id: 'uscite', name: 'Uscite', color: '#FAD4C0', kind: 'out', subs: ['Ristoranti', 'Aperitivi', 'Bar', 'Eventi'] },
+  { id: 'trasporti', name: 'Trasporti', color: '#C7DEF5', kind: 'out', subs: ['Carburante', 'Parcheggi', 'Mezzi'] },
+  { id: 'lavoro', name: 'Lavoro', color: '#D6E2C8', kind: 'out', subs: ['Pranzi', 'Caffè', 'Formazione'] },
+  { id: 'casa', name: 'Casa', color: '#CFC6F2', kind: 'out', subs: ['Bollette', 'Internet', 'Arredo'] },
+  { id: 'shopping', name: 'Shopping', color: '#E5D1F0', kind: 'out', subs: ['Abbigliamento', 'Beauty', 'Tecnologia'] },
+  { id: 'regali', name: 'Regali', color: '#F6CFDC', kind: 'out', subs: ['Compleanni', 'Natale', 'Altro'] },
+  { id: 'viaggi', name: 'Viaggi', color: '#F6E7B0', kind: 'out', subs: ['Trasporto', 'Alloggio', 'Cibo', 'Attività'] },
+  { id: 'salute', name: 'Salute', color: '#DCEBD0', kind: 'out', subs: ['Farmacia', 'Visite', 'Palestra', 'Parrucchiere'] },
+  { id: 'animali', name: 'Animali', color: '#F3DDB3', kind: 'out', subs: ['Cibo', 'Veterinario', 'Educazione', 'Accessori'] },
+  { id: 'abbon', name: 'Abbonamenti', color: '#DDD3F3', kind: 'out', subs: ['Streaming', 'App', 'Telefono'] },
+  { id: 'imprev', name: 'Imprevisti', color: '#F7C9C0', kind: 'out', subs: ['Multe', 'Riparazioni', 'Spese mediche'] },
+  { id: 'altro', name: 'Altro', color: '#E6E1EA', kind: 'out', subs: [] },
+  { id: 'fissa', name: 'Entrata fissa', color: '#C7DEF5', kind: 'in', subs: ['Stipendio'] },
+  { id: 'regalo', name: 'Regalo', color: '#F6E7B0', kind: 'in', subs: ['Mancia', 'Regalo'] },
+  { id: 'lavoretto', name: 'Lavoretti', color: '#D6E2C8', kind: 'in', subs: ['Ripetizioni', 'Altro'] },
+  { id: 'rimborso', name: 'Rimborsi', color: '#CFC6F2', kind: 'in', subs: ['Spesa divisa', 'Altro'] },
+];
+
+export function emptyDB(): DB {
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    settings: { name: '', incomeFixed: 0, payDay: 26, onboarded: false, zeroEmptyDays: true, updatedAt: now },
+    categories: DEFAULT_CATEGORIES,
+    transactions: [],
+    budgets: {},
+  };
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// ---- Date e periodi (il "mese" va da uno stipendio al giorno prima del successivo) ----
+
+export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const parseISO = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const lastDay = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+const payDate = (y: number, m: number, payDay: number) => new Date(y, m, payDay === 0 ? lastDay(y, m) : Math.min(payDay, lastDay(y, m)));
+
+export const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export interface Period { start: Date; end: Date; label: string; daysLeft: number; days: number }
+
+export function periodFor(today: Date, payDay: number, offset = 0): Period {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let y = t.getFullYear(), m = t.getMonth();
+  if (payDay === 1) {
+    // mese di calendario
+    const s = new Date(y, m + offset, 1);
+    const e = new Date(s.getFullYear(), s.getMonth() + 1, 0);
+    return finish(s, e, t);
+  }
+  let start = payDate(y, m, payDay);
+  if (start > t) { m -= 1; start = payDate(y, m, payDay); }
+  start = payDate(start.getFullYear(), start.getMonth() + offset, payDay);
+  const next = payDate(start.getFullYear(), start.getMonth() + 1, payDay);
+  const end = new Date(next.getFullYear(), next.getMonth(), next.getDate() - 1);
+  return finish(start, end, t);
+}
+
+function finish(start: Date, end: Date, t: Date): Period {
+  const day = 86400000;
+  const days = Math.round((end.getTime() - start.getTime()) / day) + 1;
+  const daysLeft = Math.max(0, Math.round((end.getTime() - t.getTime()) / day) + 1);
+  return { start, end, label: `${cap(MONTHS[end.getMonth()])} ${end.getFullYear()}`, days, daysLeft: Math.min(days, daysLeft) };
+}
+
+export const inPeriod = (tx: Tx, p: Period) => { const d = parseISO(tx.date); return d >= p.start && d <= p.end; };
+
+// ---- Numeri ----
+
+export const eur = (v: number, opts: { sign?: boolean } = {}) => {
+  const abs = Math.abs(v);
+  const s = abs.toLocaleString('it-IT', { minimumFractionDigits: abs % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  const sign = opts.sign ? (v < 0 ? '−' : '+') : v < 0 ? '−' : '';
+  return `${sign}${s} €`;
+};
+
+export const parseAmount = (s: string) => {
+  const clean = s.replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const v = parseFloat(clean);
+  return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+};
+
+export function dayLabel(dateIso: string, today = new Date()) {
+  const d = parseISO(dateIso);
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const diff = Math.round((t.getTime() - d.getTime()) / 86400000);
+  if (diff === 0) return 'Oggi';
+  if (diff === 1) return 'Ieri';
+  const wd = d.toLocaleDateString('it-IT', { weekday: 'long' });
+  return `${cap(wd)} ${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== t.getFullYear() ? ' ' + d.getFullYear() : ''}`;
+}
+
+// ---- Unione di due copie (quando iPhone e computer salvano quasi insieme) ----
+
+export function mergeDB(local: DB, remote: DB): DB {
+  const byId = new Map<string, Tx>();
+  for (const t of remote.transactions) byId.set(t.id, t);
+  for (const t of local.transactions) {
+    const r = byId.get(t.id);
+    if (!r || t.updatedAt >= r.updatedAt) byId.set(t.id, t);
+  }
+  const settings = local.settings.updatedAt >= remote.settings.updatedAt ? local.settings : remote.settings;
+  const useLocalMeta = local.settings.updatedAt >= remote.settings.updatedAt;
+  return {
+    version: 1,
+    settings,
+    categories: useLocalMeta ? local.categories : remote.categories,
+    budgets: useLocalMeta ? local.budgets : remote.budgets,
+    transactions: [...byId.values()].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date))),
+  };
+}

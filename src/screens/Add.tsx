@@ -1,0 +1,95 @@
+import { useMemo, useState } from 'react';
+import { eur, iso, METHODS, parseAmount, type Kind, type Tx } from '../model';
+import { useStore, useTxs } from '../store';
+import { frequent } from '../calc';
+import { Icon } from '../ui';
+
+// Nuova spesa o entrata (e modifica di un movimento esistente).
+
+export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx: Tx, isNew: boolean) => void; onClose: () => void }) {
+  const { db, addTx, updateTx } = useStore();
+  const txs = useTxs();
+  const [kind, setKind] = useState<Kind>(edit?.kind || 'out');
+  const [amount, setAmount] = useState(edit ? String(edit.amount).replace('.', ',') : '');
+  const cats = db.categories.filter((c) => c.kind === kind);
+  const [catId, setCatId] = useState(edit?.catId || '');
+  const [sub, setSub] = useState(edit?.sub || '');
+  const [method, setMethod] = useState(edit?.method || 'Apple Pay');
+  const [note, setNote] = useState(edit?.note || '');
+  const [date, setDate] = useState(edit?.date || iso(new Date()));
+  const favs = useMemo(() => (edit ? [] : frequent(txs)), [txs, edit]);
+
+  const cat = cats.find((c) => c.id === catId);
+  const v = parseAmount(amount);
+  const ok = Number.isFinite(v) && v > 0 && !!cat;
+  const color = kind === 'out' ? 'var(--red)' : 'var(--green)';
+
+  const pickKind = (k: Kind) => { setKind(k); setCatId(''); setSub(''); if (k === 'in') setMethod('Bonifico'); };
+  const useFav = (t: Tx) => { setKind('out'); setAmount(String(t.amount).replace('.', ',')); setCatId(t.catId); setSub(t.sub || ''); setMethod(t.method || 'Apple Pay'); setNote(t.note || ''); };
+
+  const save = () => {
+    if (!ok) return;
+    const data = { kind, amount: v, catId, sub: sub || undefined, method, note: note.trim() || undefined, date };
+    if (edit) { updateTx(edit.id, data); onDone({ ...edit, ...data }, false); }
+    else onDone(addTx({ ...data, source: 'manual' }), true);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="between">
+        <button className="link" aria-label="Chiudi" onClick={onClose} style={{ color: 'var(--ink)' }}><Icon name="close" /></button>
+        <div className="seg" style={{ width: 220 }}>
+          <button className={kind === 'out' ? 'on' : ''} onClick={() => pickKind('out')}>Uscita</button>
+          <button className={kind === 'in' ? 'on' : ''} onClick={() => pickKind('in')}>Entrata</button>
+        </div>
+        <span style={{ width: 32 }} />
+      </div>
+
+      {favs.length > 0 && kind === 'out' && (
+        <div className="pills">
+          <span className="tiny" style={{ alignSelf: 'center', fontWeight: 700, flex: 'none' }}>Frequenti</span>
+          {favs.map((t) => (
+            <button key={t.id} className="pill" onClick={() => useFav(t)}>{t.note || t.sub || db.categories.find((c) => c.id === t.catId)?.name} {eur(t.amount)}</button>
+          ))}
+        </div>
+      )}
+
+      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '6px 0' }}>
+        <span className="num" style={{ fontSize: 44, fontWeight: 800, color }}>{kind === 'out' ? '−' : '+'}</span>
+        <input aria-label="Importo" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="0,00"
+          autoFocus={!edit} style={{ border: 0, background: 'transparent', outline: 'none', fontSize: 44, fontWeight: 800, color, width: `${Math.max(3.2, amount.length * 0.9 + 0.4)}ch`, textAlign: 'center' }} />
+        <span className="num" style={{ fontSize: 44, fontWeight: 800, color }}>€</span>
+      </label>
+
+      <div>
+        <div className="between" style={{ marginBottom: 8 }}><span style={{ fontWeight: 700, fontSize: 14 }}>Categoria</span>{cat && <span className="tiny">{cat.name}</span>}</div>
+        <div style={{ display: 'grid', gridAutoFlow: 'column', gridTemplateRows: cats.length > 6 ? 'repeat(2, auto)' : 'auto', gap: 8, overflowX: 'auto', scrollbarWidth: 'none', paddingBottom: 2 }}>
+          {cats.map((c) => (
+            <button key={c.id} onClick={() => { setCatId(c.id); setSub(''); }}
+              style={{ width: 78, height: 60, borderRadius: 16, border: catId === c.id ? '2px solid var(--primary)' : '1px solid var(--line)', background: catId === c.id ? 'var(--primary-soft)' : 'var(--card)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 11, fontWeight: 600, padding: 4 }}>
+              <span style={{ width: 18, height: 18, borderRadius: 6, background: c.color }} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 70 }}>{c.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {cat && cat.subs.length > 0 && (
+        <div className="pills">
+          {cat.subs.map((s) => <button key={s} className={`pill ${sub === s ? 'on' : ''}`} onClick={() => setSub(sub === s ? '' : s)}>{s}</button>)}
+        </div>
+      )}
+
+      <div className="pills">
+        {METHODS.map((m) => <button key={m} className={`pill soft ${method === m ? 'on' : ''}`} onClick={() => setMethod(m)}>{m}</button>)}
+      </div>
+
+      <div className="grid2">
+        <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Negozio o nota" aria-label="Negozio o nota" />
+        <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Data" max={iso(new Date())} />
+      </div>
+
+      <button className="btn" disabled={!ok} onClick={save}>{edit ? 'Salva modifiche' : kind === 'out' ? 'Salva spesa' : 'Salva entrata'}</button>
+    </div>
+  );
+}
