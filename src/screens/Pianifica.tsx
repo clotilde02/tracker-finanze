@@ -520,7 +520,7 @@ function PiggyForm({ item, onClose }: { item?: Piggy; onClose: () => void }) {
     const g: Piggy = { id: item?.id || uid(), name: name.trim(), target: t, quota: Number.isFinite(q) ? q : 0, color, deposits };
     let trips = p.trips.map((tr) => (tr.piggyId === g.id && tr.id !== link ? { ...tr, piggyId: undefined } : tr));
     if (link === 'new') trips = [...trips, { id: uid(), name: name.trim().replace(/^viaggio (a|in|per)\s+/i, ''), color, budget: t, done: false, createdAt: new Date().toISOString(), piggyId: g.id }];
-    else if (link) trips = trips.map((tr) => (tr.id === link ? { ...tr, piggyId: g.id, budget: tr.budget || t } : tr));
+    else if (link) trips = trips.map((tr) => (tr.id === link ? { ...tr, piggyId: g.id, budget: t } : tr));
     return { ...p, piggies: item ? p.piggies.map((x) => (x.id === g.id ? g : x)) : [...p.piggies, g], trips };
   });
   const freeTrips = db.plan.trips.filter((tr) => !tr.done && (!tr.piggyId || tr.piggyId === item?.id));
@@ -534,13 +534,17 @@ function PiggyForm({ item, onClose }: { item?: Piggy; onClose: () => void }) {
       </div>
       {!item && <label className="label">Hai già qualcosa da parte? (facoltativo)<input className="input num" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="€" /></label>}
       <label className="label">È per un viaggio?
-        <select className="input" value={link} onChange={(e) => setLink(e.target.value)}>
+        <select className="input" value={link} onChange={(e) => {
+          const v = e.target.value; setLink(v);
+          const tr = db.plan.trips.find((x) => x.id === v);
+          if (tr) { if (tr.budget > 0) setTarget(String(tr.budget)); if (!name.trim()) setName(`Viaggio: ${tr.name}`); setColor(tr.color); }
+        }}>
           <option value="">No</option>
           {freeTrips.map((tr) => <option key={tr.id} value={tr.id}>Collega a: {tr.name}</option>)}
           <option value="new">Sì, crea anche il viaggio</option>
         </select>
       </label>
-      {link && <span className="tiny">Nel viaggio vedrai quanto hai messo da parte e quanto hai speso. {link === 'new' ? 'Il budget del viaggio sarà l’obiettivo del salvadanaio.' : ''}</span>}
+      {link && <span className="tiny">Obiettivo del salvadanaio e budget del viaggio restano uguali: se cambi uno, si aggiorna anche l’altro.</span>}
       <span style={{ fontSize: 13, fontWeight: 600 }}>Colore</span>
       <ColorPick value={color} onChange={setColor} />
     </FormShell>

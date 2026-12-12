@@ -360,7 +360,12 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
   const save = () => {
     const pg = db.plan.piggies.find((g) => g.id === piggyId);
     const t: Trip = { id: trip?.id || uid(), name: name.trim(), budget: Number.isFinite(b) && b > 0 ? b : pg ? pg.target : 0, start: start || undefined, end: end || undefined, color, done, createdAt: trip?.createdAt || new Date().toISOString(), piggyId: piggyId || undefined };
-    setPlan((p) => ({ ...p, trips: trip ? p.trips.map((x) => (x.id === t.id ? t : x)) : [...p.trips, t] }));
+    setPlan((p) => ({
+      ...p,
+      trips: trip ? p.trips.map((x) => (x.id === t.id ? t : x)) : [...p.trips, t],
+      // budget del viaggio e obiettivo del salvadanaio collegato restano uguali
+      piggies: t.piggyId && t.budget > 0 ? p.piggies.map((g) => (g.id === t.piggyId ? { ...g, target: t.budget } : g)) : p.piggies,
+    }));
     onClose();
   };
   return (
@@ -375,13 +380,13 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
         </div>
         {freePiggies.length > 0 && (
           <label className="label">Salvadanaio collegato
-            <select className="input" value={piggyId} onChange={(e) => setPiggyId(e.target.value)}>
+            <select className="input" value={piggyId} onChange={(e) => { const v = e.target.value; setPiggyId(v); const g = db.plan.piggies.find((x) => x.id === v); if (g && !budget.trim()) setBudget(String(g.target)); }}>
               <option value="">Nessuno</option>
               {freePiggies.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </label>
         )}
-        {piggyId && <span className="tiny">Nel viaggio vedrai quanto hai messo da parte e quanto copre delle spese.{!budget.trim() ? ' Se non metti un budget, uso l’obiettivo del salvadanaio.' : ''}</span>}
+        {piggyId && <span className="tiny">Budget del viaggio e obiettivo del salvadanaio restano uguali: se cambi uno, si aggiorna anche l’altro.{!budget.trim() ? ' Senza budget uso l’obiettivo del salvadanaio.' : ''}</span>}
         <span style={{ fontSize: 13, fontWeight: 600 }}>Colore</span>
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           {PASTELS.map((c) => <button key={c} aria-label="Colore" onClick={() => setColor(c)} style={{ width: 34, height: 34, borderRadius: '50%', background: c, border: color === c ? '3px solid var(--ink)' : '1px solid var(--line)' }} />)}
