@@ -36,7 +36,7 @@ export const NOTIFY_LABELS: [NotifyKey, string, string][] = [
   ['feste', 'Feste e regali', '7 giorni prima e il giorno stesso'],
   ['stipendio', 'Giorno dello stipendio', 'per spostare i soldi sul conto risparmio'],
   ['fisse', 'Spese fisse', 'il giorno della scadenza'],
-  ['settimana', 'Riepilogo della domenica', 'quanto hai speso nella settimana'],
+  ['settimana', 'Revisione della domenica', 'quanto hai speso e la revisione della settimana'],
 ];
 
 export interface Settings {
@@ -45,6 +45,8 @@ export interface Settings {
   payDay: number; // 1..28, oppure 0 = ultimo giorno del mese
   onboarded: boolean;
   zeroEmptyDays: boolean;
+  zeroDays?: string[]; // giorni confermati senza spese nella revisione
+  lastReview?: string; // data dell'ultima revisione chiusa
   startPeriod?: { start: string; available: number; at: string };
   push?: { subs: PushSub[] };
   notify?: Partial<Record<NotifyKey, boolean>>;

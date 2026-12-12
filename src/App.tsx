@@ -11,6 +11,7 @@ import Add from './screens/Add';
 import Impostazioni from './screens/Impostazioni';
 import Pianifica from './screens/Pianifica';
 import Analisi from './screens/Analisi';
+import Revisione from './screens/Revisione';
 import { lockConf, unlock } from './lock';
 import { summarize } from './calc';
 
@@ -97,7 +98,8 @@ function Shell() {
   const txsAll = useTxs();
   const [tab, setTab] = useState<Tab>('home');
   const [adding, setAdding] = useState(false);
-  const [prefill, setPrefill] = useState<{ tx: Partial<Tx>; issue: number } | null>(null);
+  const [prefill, setPrefill] = useState<{ tx: Partial<Tx>; issue?: number } | null>(null);
+  const [review, setReview] = useState(false);
   useEffect(() => {
     // aperta da una notifica: ?add=1, ?tab=pia, ?inbox=1
     const q = new URLSearchParams(location.search);
@@ -106,6 +108,7 @@ function Shell() {
     if (t === 'pia' || t === 'mov' || t === 'ana') setTab(t);
     if (q.get('add')) setAdding(true);
     if (q.get('inbox')) { setTab('home'); void loadInbox(); }
+    if (q.get('review')) setReview(true);
     history.replaceState(null, '', location.pathname);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const budgetNote = (tx: Tx) => {
@@ -133,7 +136,7 @@ function Shell() {
     { id: 'pia', label: 'Pianifica', icon: 'cal' },
     { id: 'ana', label: 'Analisi', icon: 'chart' },
   ];
-  const go = (id: Tab | 'add') => (id === 'add' ? setAdding(true) : setTab(id));
+  const go = (id: Tab | 'add') => (id === 'add' ? setAdding(true) : (setReview(false), setTab(id)));
   const statusClass = sync === 'error' ? 'err' : sync === 'offline' || sync === 'saving' || sync === 'loading' ? 'warn' : '';
   const statusText = { idle: 'Pronto', loading: 'Aggiorno…', saving: 'Salvo…', saved: 'Salvato su GitHub', offline: 'Offline', error: 'Errore di salvataggio' }[sync];
 
@@ -149,22 +152,23 @@ function Shell() {
           <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => go(t.id)}><Icon name={t.icon} />{t.label}</button>
         ))}
         <div style={{ flex: 1 }} />
-        <button className={`tab ${tab === 'imp' ? 'on' : ''}`} onClick={() => setTab('imp')}><Icon name="gear" />Impostazioni</button>
+        <button className={`tab ${tab === 'imp' ? 'on' : ''}`} onClick={() => go('imp')}><Icon name="gear" />Impostazioni</button>
         <span className={`status ${statusClass}`} style={{ padding: '8px 12px' }}>{statusText}</span>
       </nav>
 
       <main className="main">
         <div className="between" style={{ minHeight: 20 }}>
           <span className={`status ${statusClass}`} title={syncMsg}>{statusText}</span>
-          {tab !== 'imp' && <button className="link" aria-label="Impostazioni" onClick={() => setTab('imp')} style={{ color: 'var(--ink)' }}><Icon name="gear" /></button>}
+          {tab !== 'imp' && <button className="link" aria-label="Impostazioni" onClick={() => go('imp')} style={{ color: 'var(--ink)' }}><Icon name="gear" /></button>}
         </div>
         {syncMsg && <div className="card" style={{ background: '#F6E7B0', border: 0, fontSize: 14 }}>{syncMsg}</div>}
         <InstallHint />
-        {tab === 'home' && <Home onConfirm={(tx, issue) => setPrefill({ tx, issue })} onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
-        {tab === 'mov' && <Movimenti onOpen={setOpen} />}
-        {tab === 'pia' && <Pianifica toast={setToast} />}
-        {tab === 'ana' && <Analisi />}
-        {tab === 'imp' && <Impostazioni onBack={() => setTab('home')} />}
+        {review && <Revisione onClose={() => { setReview(false); setTab('home'); }} onConfirm={(tx, issue) => setPrefill({ tx, issue })} onAddFor={(date) => setPrefill({ tx: { kind: 'out', date } })} />}
+        {!review && tab === 'home' && <Home onReview={() => setReview(true)} onConfirm={(tx, issue) => setPrefill({ tx, issue })} onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
+        {!review && tab === 'mov' && <Movimenti onOpen={setOpen} />}
+        {!review && tab === 'pia' && <Pianifica toast={setToast} />}
+        {!review && tab === 'ana' && <Analisi />}
+        {!review && tab === 'imp' && <Impostazioni onBack={() => setTab('home')} onReview={() => setReview(true)} />}
       </main>
 
       <nav className="tabbar" aria-label="Menu">
@@ -177,9 +181,9 @@ function Shell() {
 
       {(adding || editing || prefill) && (
         <Sheet label="Nuovo movimento" onClose={() => { setAdding(false); setEditing(null); setPrefill(null); }}>
-          <Add key={prefill ? 'p' + prefill.issue : editing ? editing.id : 'new'} edit={editing || undefined} prefill={prefill?.tx} onClose={() => { setAdding(false); setEditing(null); setPrefill(null); }}
+          <Add key={prefill ? 'p' + (prefill.issue ?? prefill.tx.date) : editing ? editing.id : 'new'} edit={editing || undefined} prefill={prefill?.tx} onClose={() => { setAdding(false); setEditing(null); setPrefill(null); }}
             onDone={(tx, isNew) => {
-              if (prefill) void resolveInbox(prefill.issue);
+              if (prefill?.issue) void resolveInbox(prefill.issue);
               setAdding(false); setEditing(null); setPrefill(null);
               setToast(isNew
                 ? { text: `${tx.kind === 'out' ? 'Spesa' : 'Entrata'} salvata: ${eur(tx.amount)}${budgetNote(tx)}`, action: 'Annulla', onAction: () => removeTx(tx.id) }

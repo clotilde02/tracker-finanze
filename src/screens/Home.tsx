@@ -5,10 +5,12 @@ import { useStore, useTxs } from '../store';
 import { Icon, Sheet } from '../ui';
 import { dateLabel, eventInfo, fixedDue, moveSummary, nextPayday } from '../plan';
 import { parseInbox } from '../inbox';
+import { emptyDays, reviewWindow } from './Revisione';
+import { iso as isoDate } from '../model';
 
 // La Home: quanto resta, dove spendi, ultimi movimenti.
 
-export default function Home({ onAdd, onOpen, onAll, onPlan, onConfirm }: { onAdd: () => void; onOpen: (t: Tx) => void; onAll: () => void; onPlan: () => void; onConfirm: (tx: Partial<Tx>, issue: number) => void }) {
+export default function Home({ onAdd, onOpen, onAll, onPlan, onConfirm, onReview }: { onReview: () => void; onAdd: () => void; onOpen: (t: Tx) => void; onAll: () => void; onPlan: () => void; onConfirm: (tx: Partial<Tx>, issue: number) => void }) {
   const { db } = useStore();
   const txs = useTxs();
   const [offset, setOffset] = useState(0);
@@ -32,6 +34,7 @@ export default function Home({ onAdd, onOpen, onAll, onPlan, onConfirm }: { onAd
         </div>
       </div>
 
+      {current && <ReviewBanner onReview={onReview} />}
       {current && <Inbox onConfirm={onConfirm} />}
 
       <button className="card" onClick={() => current && setDaily(!daily)} style={{ textAlign: 'left', cursor: current ? 'pointer' : 'default', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
@@ -336,5 +339,26 @@ function Inbox({ onConfirm }: { onConfirm: (tx: Partial<Tx>, issue: number) => v
         );
       })}
     </div>
+  );
+}
+
+function ReviewBanner({ onReview }: { onReview: () => void }) {
+  // la domenica e il lunedì propone la revisione, se non l'hai già fatta
+  const { db, inbox } = useStore();
+  const txs = useTxs();
+  const today = new Date();
+  const wd = today.getDay();
+  const win = reviewWindow(today);
+  const done = db.settings.lastReview && db.settings.lastReview >= isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 2));
+  const since = db.settings.startPeriod?.at || '';
+  const empty = useMemo(() => emptyDays(txs, since, today).length, [txs, since]); // eslint-disable-line react-hooks/exhaustive-deps
+  if ((wd !== 0 && wd !== 1) || done || !since || since > isoDate(win.start)) return null;
+  const bits = [inbox.length ? `${inbox.length} da confermare` : '', empty ? `${empty} ${empty === 1 ? 'giorno vuoto' : 'giorni vuoti'}` : ''].filter(Boolean).join(', ');
+  return (
+    <button onClick={onReview} className="row" style={{ background: '#E5D1F0', border: 0, borderRadius: 16, padding: '12px 14px', gap: 10, textAlign: 'left', color: 'var(--ink)' }}>
+      <span style={{ width: 34, height: 34, borderRadius: 11, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Icon name="check" size={18} /></span>
+      <span style={{ flex: 1, fontSize: 14 }}><b>Revisione della settimana</b> pronta · 1 minuto{bits ? <span className="tiny" style={{ display: 'block' }}>{bits}</span> : null}</span>
+      <span style={{ transform: 'scaleX(-1)', display: 'flex' }}><Icon name="back" size={16} /></span>
+    </button>
   );
 }

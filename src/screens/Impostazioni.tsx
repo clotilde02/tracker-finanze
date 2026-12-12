@@ -7,7 +7,7 @@ import { Categorie } from './Categorie';
 
 const DAYS = [1, 5, 10, 15, 20, 25, 26, 27, 28, 0];
 
-export default function Impostazioni({ onBack }: { onBack: () => void }) {
+export default function Impostazioni({ onBack, onReview }: { onBack: () => void; onReview: () => void }) {
   const { db, conn, setSettings, disconnect, refresh, sync } = useStore();
   const s = db.settings;
   const [income, setIncome] = useState(String(s.incomeFixed).replace('.', ','));
@@ -38,8 +38,10 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
 
       <div className="card">
         <h2 className="h2">Abitudini</h2>
-        <div className="between"><span style={{ display: 'flex', flexDirection: 'column' }}><span style={{ fontWeight: 600, fontSize: 14 }}>Giorno senza movimenti = zero spese</span><span className="tiny">La revisione settimanale non te li chiede</span></span>
+        <div className="between"><span style={{ display: 'flex', flexDirection: 'column' }}><span style={{ fontWeight: 600, fontSize: 14 }}>Giorno senza movimenti = zero spese</span><span className="tiny">{s.zeroEmptyDays ? 'Nella revisione li conto da soli come zero' : 'Nella revisione ti chiedo di confermarli'}</span></span>
           {toggle(s.zeroEmptyDays, () => setSettings({ zeroEmptyDays: !s.zeroEmptyDays }), 'Giorno senza movimenti uguale zero spese')}</div>
+        <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={onReview}>Fai la revisione della settimana</button>
+        <span className="tiny">Te la propongo in Home la domenica e il lunedì{s.lastReview ? `; l’ultima l’hai chiusa il ${s.lastReview.split('-').reverse().slice(0, 2).join('/')}` : ''}.</span>
       </div>
 
       <Categorie />
@@ -65,7 +67,7 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </div>
-      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.10</span>
+      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.11</span>
     </>
   );
 }
