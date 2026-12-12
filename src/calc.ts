@@ -43,3 +43,29 @@ export function frequent(txs: Tx[], max = 4) {
   }
   return [...map.values()].filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, max).map((x) => x.tx);
 }
+
+/** Saldi dei conti: quelli che hai scritto tu, più i movimenti inseriti dopo. */
+export function accountsNow(db: DB, txs: Tx[]) {
+  const a = db.settings.accounts;
+  if (!a) return null;
+  const after = txs.filter((t) => t.createdAt > a.at);
+  const flow = after.reduce((s, t) => s + (t.kind === 'in' ? t.amount : -t.amount), 0);
+  const moved = (db.plan?.moves || []).filter((m) => (m.createdAt || m.date + 'T23:59') > a.at).reduce((s, m) => s + m.total, 0);
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return { corrente: r(a.corrente + flow - moved), risparmio: r(a.risparmio + moved), at: a.at };
+}
+
+/** Medie del mese: solo le spese variabili (senza le fisse segnate in automatico). */
+export function averages(db: DB, m: MonthSummary, today = new Date()) {
+  const sp = db.settings.startPeriod;
+  const fromStart = sp && sp.start === iso(m.period.start);
+  const t0 = fromStart ? new Date(sp.at.slice(0, 10) + 'T00:00') : m.period.start;
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const elapsed = Math.max(1, Math.round((t.getTime() - t0.getTime()) / 86400000) + 1);
+  const variable = m.txs.filter((x) => x.kind === 'out' && !x.fixedId && (!fromStart || x.date >= sp.at.slice(0, 10)));
+  const spentVar = variable.reduce((a, x) => a + x.amount, 0);
+  const perDay = spentVar / elapsed;
+  const forecast = spentVar + perDay * Math.max(0, m.period.daysLeft - 1);
+  const budgetTot = Object.values(db.budgets || {}).reduce((a, v) => a + (v || 0), 0);
+  return { elapsed, spentVar, perDay, forecast, budgetTot };
+}

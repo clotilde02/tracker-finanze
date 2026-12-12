@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { summarize } from '../calc';
-import { dayLabel, eur, type Tx } from '../model';
+import { accountsNow, averages, summarize } from '../calc';
+import { dayLabel, eur, parseAmount, type Tx } from '../model';
 import { useStore, useTxs } from '../store';
-import { Icon } from '../ui';
+import { Icon, Sheet } from '../ui';
 import { dateLabel, eventInfo, fixedDue, moveSummary, nextPayday } from '../plan';
 
 // La Home: quanto resta, dove spendi, ultimi movimenti.
@@ -51,6 +51,8 @@ export default function Home({ onAdd, onOpen, onAll, onPlan }: { onAdd: () => vo
         </div>
       </div>
 
+      {current && <Accounts />}
+
       <div className="card">
         <div className="between"><h2 className="h2">Dove spendi</h2><span className="small">{eur(total)}</span></div>
         {m.byCat.length === 0 ? <span className="small">Ancora nessuna spesa in questo mese.</span> : (
@@ -68,6 +70,8 @@ export default function Home({ onAdd, onOpen, onAll, onPlan }: { onAdd: () => vo
         )}
       </div>
 
+
+      {current && <Averages m={m} />}
 
       {current && <Upcoming onPlan={onPlan} spentOf={(id) => m.byCat.find((x) => x.catId === id)?.total || 0} />}
       <div className="card">
@@ -139,5 +143,104 @@ function Upcoming({ onPlan, spentOf }: { onPlan: () => void; spentOf: (id: strin
         </div>
       )}
     </>
+  );
+}
+
+function Averages({ m }: { m: ReturnType<typeof summarize> }) {
+  const { db } = useStore();
+  const a = averages(db, m);
+  const margin = a.budgetTot ? a.budgetTot - a.forecast : null;
+  const boxes: [string, string, string][] = [
+    ['Media al giorno', eur(Math.round(a.perDay * 100) / 100), `${eur(Math.round(a.spentVar))} in ${a.elapsed} ${a.elapsed === 1 ? 'giorno' : 'giorni'}`],
+    ['Previsione a fine mese', eur(Math.round(a.forecast)), a.budgetTot ? `su ${eur(a.budgetTot)} di budget` : 'spese variabili'],
+    ['Giorni rimasti', String(m.period.daysLeft), `circa ${eur(Math.floor(m.perDay))} al giorno`],
+  ];
+  return (
+    <div className="card">
+      <h2 className="h2">Medie e previsioni</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+        {boxes.map(([k, v, n]) => (
+          <div key={k} style={{ background: 'var(--soft)', borderRadius: 14, padding: '10px 10px', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span className="tiny" style={{ lineHeight: 1.25 }}>{k}</span>
+            <span className="num" style={{ fontSize: 18, fontWeight: 800 }}>{v}</span>
+            <span className="tiny" style={{ lineHeight: 1.25 }}>{n}</span>
+          </div>
+        ))}
+      </div>
+      <span style={{ fontSize: 14, color: '#4A4458' }}>
+        {a.spentVar === 0 ? 'Le medie partono dalla prima spesa che segni.'
+          : margin === null ? `Al ritmo di oggi spendi circa ${eur(Math.round(a.forecast))} di variabili entro il ${m.period.end.getDate()}.`
+          : margin >= 0 ? `Al ritmo di oggi chiudi con circa ${eur(Math.round(margin))} di margine sul budget.`
+          : `Al ritmo di oggi sfori il budget di circa ${eur(Math.round(-margin))}: rallenta un po’.`}
+      </span>
+    </div>
+  );
+}
+
+function Accounts() {
+  const { db, setSettings } = useStore();
+  const txs = useTxs();
+  const acc = accountsNow(db, txs);
+  const [edit, setEdit] = useState(false);
+  const [check, setCheck] = useState(false);
+  const [bank, setBank] = useState('');
+  const b = parseAmount(bank);
+  const diff = acc && Number.isFinite(b) ? Math.round((b - acc.corrente) * 100) / 100 : null;
+
+  if (!acc) return (
+    <>
+      <button className="card" onClick={() => setEdit(true)} style={{ textAlign: 'left', borderStyle: 'dashed' }}>
+        <span className="h2">I tuoi conti</span>
+        <span className="small">Scrivi quanto hai sul conto corrente e sul conto risparmio: da lì li aggiorno io a ogni movimento.</span>
+        <span className="link" style={{ margin: 0, padding: 0 }}>Imposta i saldi</span>
+      </button>
+      {edit && <AccountsForm onClose={() => setEdit(false)} />}
+    </>
+  );
+  return (
+    <div className="card">
+      <div className="between"><h2 className="h2">I tuoi conti</h2><button className="link" onClick={() => { setCheck(!check); setBank(''); }}>{check ? 'Chiudi' : 'Controlla con la banca'}</button></div>
+      <div className="grid2">
+        <button onClick={() => setEdit(true)} style={{ background: 'var(--soft)', border: 0, borderRadius: 14, padding: '10px 12px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span className="tiny">Conto corrente</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.corrente)}</span>
+        </button>
+        <button onClick={() => setEdit(true)} style={{ background: '#C6EBD9', border: 0, borderRadius: 14, padding: '10px 12px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span className="tiny" style={{ color: '#1F5A42' }}>Conto risparmio</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.risparmio)}</span>
+        </button>
+      </div>
+      {check && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid #F1ECF5', paddingTop: 10 }}>
+          <input className="input num" inputMode="decimal" placeholder="Saldo del conto corrente in banca" value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Saldo in banca" />
+          {diff !== null && (
+            <span style={{ fontSize: 14, fontWeight: 600, color: diff === 0 ? 'var(--green)' : 'var(--amber)' }}>
+              {diff === 0 ? 'Tutto torna: i conti coincidono.' : diff < 0 ? `In banca hai ${eur(-diff)} in meno: forse c’è una spesa non segnata.` : `In banca hai ${eur(diff)} in più: forse c’è un’entrata non segnata.`}
+            </span>
+          )}
+          {diff !== null && diff !== 0 && (
+            <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => { setSettings({ accounts: { corrente: b, risparmio: acc.risparmio, at: new Date().toISOString() } }); setCheck(false); }}>Usa il saldo della banca</button>
+          )}
+        </div>
+      )}
+      {edit && <AccountsForm onClose={() => setEdit(false)} current={acc} />}
+    </div>
+  );
+}
+
+function AccountsForm({ onClose, current }: { onClose: () => void; current?: { corrente: number; risparmio: number } }) {
+  const { setSettings } = useStore();
+  const [c, setC] = useState(current ? String(current.corrente).replace('.', ',') : '');
+  const [r, setR] = useState(current ? String(current.risparmio).replace('.', ',') : '');
+  const cv = parseAmount(c), rv = parseAmount(r);
+  const ok = Number.isFinite(cv) && (Number.isFinite(rv) || !r.trim());
+  return (
+    <Sheet label="Saldi dei conti" onClose={onClose}>
+      <div className="between"><h2 className="h1" style={{ fontSize: 22 }}>I tuoi conti</h2><button className="link" aria-label="Chiudi" onClick={onClose} style={{ color: 'var(--ink)' }}><Icon name="close" /></button></div>
+      <div className="card">
+        <label className="label">Conto corrente, oggi<input className="input num" inputMode="decimal" value={c} onChange={(e) => setC(e.target.value)} placeholder="Es. 1.240" /></label>
+        <label className="label">Conto risparmio, oggi<input className="input num" inputMode="decimal" value={r} onChange={(e) => setR(e.target.value)} placeholder="Es. 2.380" /></label>
+        <span className="tiny">Da adesso li aggiorno io: spese ed entrate cambiano il corrente, lo spostamento del mese passa dal corrente al risparmio.</span>
+      </div>
+      <button className="btn" disabled={!ok} onClick={() => { setSettings({ accounts: { corrente: cv, risparmio: Number.isFinite(rv) ? rv : 0, at: new Date().toISOString() } }); onClose(); }}>Salva</button>
+    </Sheet>
   );
 }

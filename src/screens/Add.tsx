@@ -54,10 +54,13 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
         </div>
       )}
 
-      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '6px 0' }}>
+      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 0' }}>
         <span className="num" style={{ fontSize: 44, fontWeight: 800, color }}>{kind === 'out' ? '−' : '+'}</span>
-        <input aria-label="Importo" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="0,00"
-          autoFocus={!edit} style={{ border: 0, background: 'transparent', outline: 'none', fontSize: 44, fontWeight: 800, color, width: `${Math.max(3.2, amount.length * 0.9 + 0.4)}ch`, textAlign: 'center' }} />
+        <span style={{ position: 'relative', display: 'inline-block' }}>
+          <span aria-hidden="true" className="num" style={{ visibility: 'hidden', whiteSpace: 'pre', fontSize: 44, fontWeight: 800, padding: '0 2px' }}>{amount || '0,00'}</span>
+          <input aria-label="Importo" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="0,00"
+            autoFocus={!edit} style={{ position: 'absolute', inset: 0, width: '100%', border: 0, background: 'transparent', outline: 'none', fontSize: 44, fontWeight: 800, color, textAlign: 'center', padding: 0, caretColor: color }} />
+        </span>
         <span className="num" style={{ fontSize: 44, fontWeight: 800, color }}>€</span>
       </label>
 

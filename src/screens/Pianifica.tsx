@@ -168,7 +168,7 @@ function RispTab({ setOpen, toast }: { setOpen: (o: Open) => void; toast: (t: { 
       events: p.events.map((e) => { const x = mv.ev.find((y) => y.e.id === e.id); return x ? { ...e, deposits: [...e.deposits, dep(x.q)] } : e; }),
       annual: p.annual.map((a) => { const x = mv.an.find((y) => y.a.id === a.id); return x ? { ...a, deposits: [...a.deposits, dep(x.q)] } : a; }),
       piggies: p.piggies.map((g) => { const x = mv.pg.find((y) => y.p.id === g.id); return x ? { ...g, deposits: [...g.deposits, dep(x.q)] } : g; }),
-      moves: [...p.moves, { id: moveId, period: mv.period, date, total: mv.total, feste: mv.feste, annuali: mv.annuali, salvadanai: mv.salvadanai }],
+      moves: [...p.moves, { id: moveId, createdAt: new Date().toISOString(), period: mv.period, date, total: mv.total, feste: mv.feste, annuali: mv.annuali, salvadanai: mv.salvadanai }],
     }));
     toast({ text: `Segnato: ${eur(mv.total)} sul conto risparmio`, action: 'Annulla', onAction: () => undoMove(moveId) });
   };

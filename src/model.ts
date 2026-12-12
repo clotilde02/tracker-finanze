@@ -33,6 +33,7 @@ export interface Settings {
   onboarded: boolean;
   zeroEmptyDays: boolean;
   startPeriod?: { start: string; available: number; at: string };
+  accounts?: { corrente: number; risparmio: number; at: string };
   updatedAt: string;
 }
 
@@ -48,7 +49,7 @@ export interface Plan {
   annual: Annual[];
   events: Event[];
   piggies: Piggy[];
-  moves: { id: string; period: string; date: string; total: number; feste?: number; annuali?: number; salvadanai?: number }[];
+  moves: { id: string; period: string; date: string; total: number; feste?: number; annuali?: number; salvadanai?: number; createdAt?: string }[];
 }
 
 export interface DB {
@@ -148,7 +149,9 @@ export const inPeriod = (tx: Tx, p: Period) => { const d = parseISO(tx.date); re
 
 export const eur = (v: number, opts: { sign?: boolean } = {}) => {
   const abs = Math.abs(v);
-  const s = abs.toLocaleString('it-IT', { minimumFractionDigits: abs % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  const fixed = (Math.round(abs * 100) / 100).toFixed(Math.round(abs * 100) % 100 ? 2 : 0);
+  const [int, dec] = fixed.split('.');
+  const s = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec ? ',' + dec : '');
   const sign = opts.sign ? (v < 0 ? '−' : '+') : v < 0 ? '−' : '';
   return `${sign}${s} €`;
 };
