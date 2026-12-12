@@ -1,10 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { summarize } from '../calc';
 import { eur, iso, MONTHS, METHODS, PASTELS, parseAmount, uid, type Annual, type Deposit, type Event, type Fixed, type Piggy, type Plan } from '../model';
 import { annualInfo, dateLabel, eventInfo, fixedDue, moveSummary, nextPayday, piggyInfo } from '../plan';
 import { useStore, useTxs } from '../store';
 import { tripStats } from '../analysis';
-import { Icon, Sheet } from '../ui';
+import { Icon, Sheet, useIsDesktop } from '../ui';
 
 type T = 'budget' | 'fisse' | 'risp';
 type Open =
@@ -61,23 +61,10 @@ function BudgetTab() {
   const totLim = withB.reduce((a, c) => a + db.budgets[c.id], 0);
   const totSpent = withB.reduce((a, c) => a + spentOf(c.id), 0);
 
-  const Row = ({ id, name, color }: { id: string; name: string; color: string }) => {
-    const lim = db.budgets[id] || 0;
-    const sp = spentOf(id);
-    const p = lim ? sp / lim : 0;
-    const bar = p >= 1 ? '#EE9C9C' : p >= 0.8 ? '#F2B880' : '#9FD9BD';
-    return (
-      <div className="row" style={{ padding: '6px 0' }}>
-        <span style={{ width: 8, height: 34, borderRadius: 6, background: color, flex: 'none' }} />
-        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span className="between" style={{ fontSize: 14 }}><b style={{ fontWeight: 600 }}>{name}</b>
-            <span className="num" style={{ color: p >= 0.8 ? 'var(--amber)' : 'var(--muted)' }}>{lim ? `${eur(sp)} / ${eur(lim)}` : sp ? `${eur(sp)} spesi` : 'nessun budget'}</span></span>
-          {lim > 0 && <span className="bar" style={{ height: 6 }}><span style={{ width: `${Math.min(100, p * 100)}%`, background: bar }} /></span>}
-        </span>
-        <Stepper onMinus={() => setBudget(id, Math.max(0, lim - 10))} onPlus={() => setBudget(id, lim + 10)} label={name} />
-      </div>
-    );
-  };
+  const row = (c: { id: string; name: string; color: string }) => (
+    <BudgetRow key={c.id} id={c.id} name={c.name} color={c.color} lim={db.budgets[c.id] || 0} spent={spentOf(c.id)}
+      onSet={(v) => setBudget(c.id, Math.max(0, Math.round(v * 100) / 100))} />
+  );
 
   return (
     <>
@@ -86,13 +73,70 @@ function BudgetTab() {
         <span className="num" style={{ fontSize: 28, fontWeight: 800 }}>{totLim ? `${eur(totSpent)} su ${eur(totLim)}` : 'Da impostare'}</span>
         <span style={{ fontSize: 13, color: '#3F3373' }}>{totLim ? `Restano ${eur(Math.max(0, totLim - totSpent))} nelle categorie con budget` : 'Usa + e − per dare un tetto alle categorie che vuoi tenere d’occhio.'}</span>
       </div>
-      {withB.length > 0 && <div className="card" style={{ gap: 2 }}>{withB.map((c) => <Row key={c.id} id={c.id} name={c.name} color={c.color} />)}</div>}
+      {withB.length > 0 && <div className="card" style={{ gap: 2 }}>{withB.map(row)}</div>}
       <div className="card" style={{ gap: 2 }}>
         <span className="tiny" style={{ fontWeight: 700 }}>Senza budget</span>
-        {without.map((c) => <Row key={c.id} id={c.id} name={c.name} color={c.color} />)}
+        {without.map(row)}
       </div>
-      <span className="tiny">Ti avviserò quando una categoria arriva all’80% e al 100% (con le notifiche, nel prossimo step).</span>
+      <span className="tiny">Scrivi l’importo o usa + e −. Per togliere il budget a una categoria scorri la riga verso sinistra (sul computer tocca il cestino). Ti avviso quando arriva all’80% e al 100%.</span>
     </>
+  );
+}
+
+function BudgetRow({ id, name, color, lim, spent, onSet }: { id: string; name: string; color: string; lim: number; spent: number; onSet: (v: number) => void }) {
+  // Riga del budget: importo scrivibile, + e −, scorri a sinistra per il cestino.
+  const desktop = useIsDesktop();
+  const [text, setText] = useState(lim ? String(lim).replace('.', ',') : '');
+  const [dx, setDx] = useState(0);
+  const start = useRef<{ x: number; y: number; base: number; moving: boolean } | null>(null);
+  const dragged = useRef(false);
+  useEffect(() => { setText(lim ? String(lim).replace('.', ',') : ''); }, [lim]);
+  const commit = () => { const v = parseAmount(text || '0'); if (Number.isFinite(v) && v !== lim) onSet(v); else setText(lim ? String(lim).replace('.', ',') : ''); };
+  const p = lim ? spent / lim : 0;
+  const bar = p >= 1 ? '#EE9C9C' : p >= 0.8 ? '#F2B880' : '#9FD9BD';
+  const canSwipe = lim > 0 && !desktop;
+  const OPEN = -84;
+  const st = { width: 34, height: 36, borderRadius: 11, border: '1px solid var(--line)', background: 'var(--card)', fontSize: 18, lineHeight: 1, flex: 'none' } as const;
+  return (
+    <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 12 }}>
+      {canSwipe && dx < 0 && (
+        <button aria-label={`Togli il budget a ${name}`} onClick={() => { setDx(0); onSet(0); }}
+          style={{ position: 'absolute', inset: '0 0 0 auto', width: 76, border: 0, borderRadius: 12, background: 'var(--red)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="trash" size={22} />
+        </button>
+      )}
+      <div
+        onPointerDown={(e) => { if (canSwipe && !(e.target as HTMLElement).closest('button,input')) start.current = { x: e.clientX, y: e.clientY, base: dx, moving: false }; }}
+        onPointerMove={(e) => {
+          const s0 = start.current; if (!s0) return;
+          const mx = e.clientX - s0.x, my = e.clientY - s0.y;
+          if (!s0.moving) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) s0.moving = true; else if (Math.abs(my) > 8) { start.current = null; return; } else return; }
+          setDx(Math.max(OPEN - 20, Math.min(0, s0.base + mx)));
+        }}
+        onPointerUp={() => { dragged.current = !!start.current?.moving; if (dragged.current) setDx(dx < OPEN / 2 ? OPEN : 0); start.current = null; }}
+        onPointerCancel={() => { setDx(dx < OPEN / 2 ? OPEN : 0); start.current = null; }}
+        onClick={() => { if (dragged.current) { dragged.current = false; return; } if (dx) setDx(0); }}
+        className="row"
+        style={{ padding: '8px 0', background: 'var(--card)', userSelect: 'none', WebkitUserSelect: 'none', transform: `translateX(${dx}px)`, transition: start.current?.moving ? 'none' : 'transform .2s', touchAction: 'pan-y', position: 'relative' }}>
+        <span style={{ width: 8, height: 34, borderRadius: 6, background: color, flex: 'none' }} />
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <b style={{ fontWeight: 600, fontSize: 14 }}>{name}</b>
+          <span className="tiny num" style={{ color: p >= 0.8 ? 'var(--amber)' : 'var(--muted)' }}>{lim ? `spesi ${eur(spent)} · ${p >= 1 ? 'superato' : 'restano ' + eur(lim - spent)}` : spent ? `${eur(spent)} spesi · nessun budget` : 'nessun budget'}</span>
+          {lim > 0 && <span className="bar" style={{ height: 6 }}><span style={{ width: `${Math.min(100, p * 100)}%`, background: bar }} /></span>}
+        </span>
+        <span className="row" style={{ gap: 5, flex: 'none' }}>
+          <button aria-label={`Meno, ${name}`} style={st} onClick={() => onSet(Math.max(0, lim - 10))}>−</button>
+          <span style={{ position: 'relative' }}>
+            <input aria-label={`Budget ${name}`} className="num" inputMode="decimal" value={text} placeholder="0"
+              onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              style={{ width: 64, height: 36, borderRadius: 11, border: '1px solid var(--line)', background: 'var(--bg)', textAlign: 'center', fontWeight: 700, fontSize: 15, paddingRight: 14, color: 'var(--ink)', fontFamily: 'inherit' }} />
+            <span style={{ position: 'absolute', right: 8, top: 9, fontSize: 13, color: 'var(--muted)', pointerEvents: 'none' }}>€</span>
+          </span>
+          <button aria-label={`Più, ${name}`} style={st} onClick={() => onSet(lim + 10)}>+</button>
+          {desktop && lim > 0 && <button aria-label={`Togli il budget a ${name}`} className="link" style={{ color: 'var(--red)', padding: 4 }} onClick={() => onSet(0)}><Icon name="trash" size={18} /></button>}
+        </span>
+      </div>
+    </div>
   );
 }
 

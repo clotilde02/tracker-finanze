@@ -15,6 +15,11 @@ const paths: Record<string, string> = {
   sync: 'M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5',
   trash: 'M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3',
   bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
+  lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z',
+  card: 'M3 7h18v10H3zM3 11h18M7 15h3',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
+  copy: 'M9 9h10v10H9zM5 15V5h10',
+  check: 'M5 12l5 5 9-10',
 };
 
 export function Icon({ name, size = 20, color = 'currentColor', stroke = 2 }: { name: keyof typeof paths | string; size?: number; color?: string; stroke?: number }) {

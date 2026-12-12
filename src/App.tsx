@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { eur, iso, periodFor, dayLabel, type Tx } from './model';
 import { fixedDue } from './plan';
 import { useStore, useTxs } from './store';
@@ -11,6 +11,8 @@ import Add from './screens/Add';
 import Impostazioni from './screens/Impostazioni';
 import Pianifica from './screens/Pianifica';
 import Analisi from './screens/Analisi';
+import { lockConf, unlock } from './lock';
+import { summarize } from './calc';
 
 type Tab = 'home' | 'mov' | 'pia' | 'ana' | 'imp';
 
@@ -22,7 +24,35 @@ export default function App() {
   if (!conn) return <Setup />;
   if (!ready) return <div className="main" style={{ justifyContent: 'center', alignItems: 'center', minHeight: '100dvh' }}><span className="small">Carico i tuoi dati…</span></div>;
   if (!db.settings.onboarded) return <Onboarding />;
-  return <Shell />;
+  return <Locked><Shell /></Locked>;
+}
+
+function Locked({ children }: { children: React.ReactNode }) {
+  // Face ID: blocca all'apertura e quando torni dopo un po'.
+  const [locked, setLocked] = useState(() => !!lockConf());
+  const hiddenAt = useRef(0);
+  const tried = useRef(false);
+  const tryUnlock = async () => { if (await unlock()) setLocked(false); };
+  useEffect(() => {
+    const onVis = () => {
+      const c = lockConf();
+      if (!c) return;
+      if (document.visibilityState === 'hidden') hiddenAt.current = Date.now();
+      else if (hiddenAt.current && Date.now() - hiddenAt.current >= c.after * 60000) { setLocked(true); tried.current = false; }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+  useEffect(() => { if (locked && !tried.current && document.visibilityState === 'visible') { tried.current = true; void tryUnlock(); } }, [locked]);
+  if (!locked) return <>{children}</>;
+  return (
+    <div className="main" style={{ minHeight: '100dvh', justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: 18 }}>
+      <span style={{ width: 64, height: 64, borderRadius: 20, background: 'var(--lilac)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={30} color="#2E2A3B" /></span>
+      <h1 className="h1">Le mie finanze</h1>
+      <span className="small">L’app è bloccata</span>
+      <button className="btn" onClick={() => void tryUnlock()}>Sblocca con Face ID</button>
+    </div>
+  );
 }
 
 function useAutoIncome() {
@@ -63,9 +93,33 @@ function useAutoFixed() {
 }
 
 function Shell() {
-  const { sync, syncMsg, removeTx, restoreTx } = useStore();
+  const { sync, syncMsg, removeTx, restoreTx, resolveInbox, loadInbox, db } = useStore();
+  const txsAll = useTxs();
   const [tab, setTab] = useState<Tab>('home');
   const [adding, setAdding] = useState(false);
+  const [prefill, setPrefill] = useState<{ tx: Partial<Tx>; issue: number } | null>(null);
+  useEffect(() => {
+    // aperta da una notifica: ?add=1, ?tab=pia, ?inbox=1
+    const q = new URLSearchParams(location.search);
+    if (!q.toString()) return;
+    const t = q.get('tab');
+    if (t === 'pia' || t === 'mov' || t === 'ana') setTab(t);
+    if (q.get('add')) setAdding(true);
+    if (q.get('inbox')) { setTab('home'); void loadInbox(); }
+    history.replaceState(null, '', location.pathname);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const budgetNote = (tx: Tx) => {
+    // dopo una spesa: avviso se la categoria supera l'80% o il 100% del budget
+    const lim = db.budgets[tx.catId];
+    if (tx.kind !== 'out' || !lim) return '';
+    const m = summarize(db, [...txsAll.filter((x) => x.id !== tx.id), tx], new Date(), 0);
+    const spent = m.byCat.find((c) => c.catId === tx.catId)?.total || 0;
+    const before = spent - tx.amount;
+    const name = db.categories.find((c) => c.id === tx.catId)?.name || '';
+    if (spent > lim && before <= lim) return ` · ${name}: budget superato`;
+    if (spent >= lim * 0.8 && before < lim * 0.8) return ` · ${name} all’${Math.round((spent / lim) * 100)}% del budget`;
+    return '';
+  };
   const [editing, setEditing] = useState<Tx | null>(null);
   const [open, setOpen] = useState<Tx | null>(null);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
@@ -106,7 +160,7 @@ function Shell() {
         </div>
         {syncMsg && <div className="card" style={{ background: '#F6E7B0', border: 0, fontSize: 14 }}>{syncMsg}</div>}
         <InstallHint />
-        {tab === 'home' && <Home onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
+        {tab === 'home' && <Home onConfirm={(tx, issue) => setPrefill({ tx, issue })} onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
         {tab === 'mov' && <Movimenti onOpen={setOpen} />}
         {tab === 'pia' && <Pianifica toast={setToast} />}
         {tab === 'ana' && <Analisi />}
@@ -121,14 +175,15 @@ function Shell() {
         ))}
       </nav>
 
-      {(adding || editing) && (
-        <Sheet label="Nuovo movimento" onClose={() => { setAdding(false); setEditing(null); }}>
-          <Add edit={editing || undefined} onClose={() => { setAdding(false); setEditing(null); }}
+      {(adding || editing || prefill) && (
+        <Sheet label="Nuovo movimento" onClose={() => { setAdding(false); setEditing(null); setPrefill(null); }}>
+          <Add key={prefill ? 'p' + prefill.issue : editing ? editing.id : 'new'} edit={editing || undefined} prefill={prefill?.tx} onClose={() => { setAdding(false); setEditing(null); setPrefill(null); }}
             onDone={(tx, isNew) => {
-              setAdding(false); setEditing(null);
+              if (prefill) void resolveInbox(prefill.issue);
+              setAdding(false); setEditing(null); setPrefill(null);
               setToast(isNew
-                ? { text: `${tx.kind === 'out' ? 'Spesa' : 'Entrata'} salvata: ${eur(tx.amount)}`, action: 'Annulla', onAction: () => removeTx(tx.id) }
-                : { text: 'Modifiche salvate' });
+                ? { text: `${tx.kind === 'out' ? 'Spesa' : 'Entrata'} salvata: ${eur(tx.amount)}${budgetNote(tx)}`, action: 'Annulla', onAction: () => removeTx(tx.id) }
+                : { text: 'Modifiche salvate' + budgetNote(tx) });
             }} />
         </Sheet>
       )}

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { emptyDB, mergeDB, normalize, uid, type DB, type Plan, type Settings, type Tx } from './model';
-import { isConflict, readData, writeData, type Conn } from './github';
+import { closeIssue, isConflict, listInbox, readData, writeData, type Conn, type Issue } from './github';
 
 // Il negozio dei dati: tiene una copia sul dispositivo e la sincronizza con GitHub.
 
@@ -27,6 +27,9 @@ interface Store {
   setBudget: (catId: string, value: number) => void;
   setCategories: (cats: DB['categories']) => void;
   setPlan: (fn: (p: Plan) => Plan) => void;
+  inbox: Issue[];
+  loadInbox: () => Promise<void>;
+  resolveInbox: (n: number) => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -38,6 +41,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [sync, setSync] = useState<SyncState>('idle');
   const [syncMsg, setSyncMsg] = useState('');
+  const [inbox, setInbox] = useState<Issue[]>([]);
   const sha = useRef<string | null>(load<string | null>(K.sha, null));
   const dirty = useRef<boolean>(load<boolean>(K.dirty, false));
   const dbRef = useRef(db);
@@ -109,21 +113,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [conn, commit, schedule]);
 
-  useEffect(() => { if (conn) void refresh(); else setReady(true); }, [conn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadInbox = useCallback(async () => {
+    if (!conn) return;
+    try { setInbox(await listInbox(conn)); } catch { /* senza rete o senza permesso: riprovo dopo */ }
+  }, [conn]);
+  const resolveInbox = useCallback(async (n: number) => {
+    setInbox((xs) => xs.filter((x) => x.number !== n));
+    if (conn) { try { await closeIssue(conn, n); } catch { /* resterà aperta: la ritrovi dopo */ } }
+  }, [conn]);
+
+  useEffect(() => { if (conn) { void refresh(); void loadInbox(); } else setReady(true); }, [conn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const onVis = () => { if (document.visibilityState === 'visible' && conn && !dirty.current) void refresh(); };
+    const onVis = () => { if (document.visibilityState === 'visible' && conn) { if (!dirty.current) void refresh(); void loadInbox(); } };
     const onOnline = () => { if (dirty.current) void push(); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('online', onOnline);
     return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', onOnline); };
-  }, [conn, refresh, push]);
+  }, [conn, refresh, push, loadInbox]);
 
   const mutate = useCallback((fn: (d: DB) => DB) => { commit(fn(dbRef.current)); schedule(); }, [commit, schedule]);
   const now = () => new Date().toISOString();
 
   const store = useMemo<Store>(() => ({
-    conn, db, ready, sync, syncMsg,
+    conn, db, ready, sync, syncMsg, inbox, loadInbox, resolveInbox,
     connect: (c) => { keep(K.conn, c); setReady(false); setConn(c); },
     disconnect: () => {
       [K.conn, K.db, K.sha, K.dirty].forEach((k) => localStorage.removeItem(k));
@@ -142,7 +155,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setPlan: (fn) => mutate((d) => ({ ...d, plan: fn(d.plan), settings: { ...d.settings, updatedAt: now() } })),
     setCategories: (cats) => mutate((d) => ({ ...d, categories: cats, settings: { ...d.settings, updatedAt: now() } })),
     setBudget: (catId, value) => mutate((d) => ({ ...d, budgets: { ...d.budgets, [catId]: value }, settings: { ...d.settings, updatedAt: now() } })),
-  }), [conn, db, ready, sync, syncMsg, refresh, mutate, commit]);
+  }), [conn, db, ready, sync, syncMsg, inbox, loadInbox, resolveInbox, refresh, mutate, commit]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

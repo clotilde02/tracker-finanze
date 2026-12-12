@@ -75,3 +75,21 @@ export async function writeData(conn: Conn, data: unknown, sha: string | null, m
 }
 
 export const isConflict = (e: unknown) => e instanceof GitHubError && (e.status === 409 || (e.status === 422 && /sha/i.test(e.message)));
+
+export interface Issue { number: number; title: string; body: string | null; created_at: string }
+
+/** I pagamenti arrivati da Apple Pay: issue aperte con titolo "applepay". */
+export async function listInbox(conn: Conn): Promise<Issue[]> {
+  const r = await gh(conn, `/repos/${conn.repo}/issues?state=open&per_page=50&sort=created&direction=asc`);
+  return (r as Issue[]).filter((i) => i.title.toLowerCase().startsWith('applepay'));
+}
+
+export async function closeIssue(conn: Conn, number: number) {
+  await gh(conn, `/repos/${conn.repo}/issues/${number}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) });
+}
+
+export async function createIssue(conn: Conn, title: string, body: string): Promise<Issue> {
+  return gh(conn, `/repos/${conn.repo}/issues`, { method: 'POST', body: JSON.stringify({ title, body }) });
+}
+
+export async function closeIssueSafe(conn: Conn, number: number) { try { await closeIssue(conn, number); } catch { /* niente */ } }

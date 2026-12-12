@@ -4,10 +4,11 @@ import { dayLabel, eur, parseAmount, uid, type Tx } from '../model';
 import { useStore, useTxs } from '../store';
 import { Icon, Sheet } from '../ui';
 import { dateLabel, eventInfo, fixedDue, moveSummary, nextPayday } from '../plan';
+import { parseInbox } from '../inbox';
 
 // La Home: quanto resta, dove spendi, ultimi movimenti.
 
-export default function Home({ onAdd, onOpen, onAll, onPlan }: { onAdd: () => void; onOpen: (t: Tx) => void; onAll: () => void; onPlan: () => void }) {
+export default function Home({ onAdd, onOpen, onAll, onPlan, onConfirm }: { onAdd: () => void; onOpen: (t: Tx) => void; onAll: () => void; onPlan: () => void; onConfirm: (tx: Partial<Tx>, issue: number) => void }) {
   const { db } = useStore();
   const txs = useTxs();
   const [offset, setOffset] = useState(0);
@@ -30,6 +31,8 @@ export default function Home({ onAdd, onOpen, onAll, onPlan }: { onAdd: () => vo
           </div>
         </div>
       </div>
+
+      {current && <Inbox onConfirm={onConfirm} />}
 
       <button className="card" onClick={() => current && setDaily(!daily)} style={{ textAlign: 'left', cursor: current ? 'pointer' : 'default', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
         <Ring pct={m.freePct} />
@@ -296,5 +299,42 @@ function Ring({ pct }: { pct: number }) {
         <span className="tiny" style={{ fontSize: 10 }}>libero</span>
       </span>
     </span>
+  );
+}
+
+function Inbox({ onConfirm }: { onConfirm: (tx: Partial<Tx>, issue: number) => void }) {
+  // Pagamenti arrivati da Apple Pay che aspettano la categoria.
+  const { inbox, resolveInbox, db } = useStore();
+  const txs = useTxs();
+  const items = useMemo(() => inbox.map((i) => parseInbox(i, txs)), [inbox, txs]);
+  if (!items.length) return null;
+  return (
+    <div className="card" style={{ background: 'var(--primary-soft)', border: 0 }}>
+      <div className="between"><h2 className="h2">Da confermare</h2><span className="num" style={{ background: '#fff', borderRadius: 999, minWidth: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14 }}>{items.length}</span></div>
+      <span className="tiny">Pagamenti con Apple Pay: scegli la categoria e sono salvati.</span>
+      {items.map((it) => {
+        const c = it.guess && db.categories.find((x) => x.id === it.guess!.catId);
+        const dup = txs.some((t) => t.kind === 'out' && t.date === it.date && Math.abs(t.amount - it.amount) < 0.005 && t.source !== 'applepay');
+        return (
+          <div key={it.number} style={{ background: '#fff', borderRadius: 14, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="row" style={{ gap: 10 }}>
+              <span className="tile" style={{ background: c?.color || 'var(--lilac)', width: 38, height: 38, flex: 'none' }}><Icon name="card" size={18} color="#2E2A3B" /></span>
+              <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                <span style={{ fontWeight: 700, fontSize: 15, overflowWrap: 'anywhere' }}>{it.merchant}</span>
+                <span className="tiny">{dayLabel(it.date)}{it.card ? ' · ' + it.card : ''}</span>
+              </span>
+              <span className="num" style={{ fontWeight: 800, fontSize: 17, color: 'var(--red)', flex: 'none' }}>{it.amount ? eur(-it.amount) : ''}</span>
+            </div>
+            <div className="between" style={{ gap: 8 }}>
+              <span className="tiny">{dup ? 'Forse l’hai già segnata' : c ? 'Di solito: ' + c.name : ''}</span>
+              <span className="row" style={{ gap: 14 }}>
+                <button className="link" style={{ fontSize: 14 }} onClick={() => void resolveInbox(it.number)}>Ignora</button>
+                <button className="btn small" style={{ padding: '6px 16px', minHeight: 34 }} onClick={() => onConfirm({ kind: 'out', amount: it.amount || undefined, method: 'Apple Pay', note: it.merchant, date: it.date, catId: it.guess?.catId, sub: it.guess?.sub, source: 'applepay' }, it.number)}>Conferma</button>
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

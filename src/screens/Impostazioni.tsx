@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { eur, parseAmount } from '../model';
 import { useStore } from '../store';
 import { Icon } from '../ui';
+import { ApplePay, FaceId, Notifiche } from './Automazioni';
+import { Categorie } from './Categorie';
 
 const DAYS = [1, 5, 10, 15, 20, 25, 26, 27, 28, 0];
 
@@ -40,6 +42,12 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
           {toggle(s.zeroEmptyDays, () => setSettings({ zeroEmptyDays: !s.zeroEmptyDays }), 'Giorno senza movimenti uguale zero spese')}</div>
       </div>
 
+      <Categorie />
+
+      <Notifiche />
+      <ApplePay />
+      <FaceId />
+
       <div className="card">
         <h2 className="h2">Dati</h2>
         <div className="between" style={{ fontSize: 14 }}><span className="small">Repository</span><span style={{ fontWeight: 600 }}>{conn?.repo}</span></div>
@@ -57,7 +65,7 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </div>
-      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.9</span>
+      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.10</span>
     </>
   );
 }

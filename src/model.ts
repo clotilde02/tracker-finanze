@@ -27,6 +27,18 @@ export interface Tx {
   deleted?: boolean;
 }
 
+export type NotifyKey = 'sera' | 'budget' | 'feste' | 'stipendio' | 'fisse' | 'applepay' | 'settimana';
+export interface PushSub { id: string; endpoint: string; keys: { p256dh: string; auth: string }; device: string; at: string }
+export const NOTIFY_LABELS: [NotifyKey, string, string][] = [
+  ['applepay', 'Pagamenti Apple Pay', 'subito dopo ogni pagamento, per scegliere la categoria'],
+  ['sera', 'Promemoria della sera', 'se non hai segnato spese durante il giorno'],
+  ['budget', 'Budget all’80% e al 100%', 'quando una categoria sta per finire'],
+  ['feste', 'Feste e regali', '7 giorni prima e il giorno stesso'],
+  ['stipendio', 'Giorno dello stipendio', 'per spostare i soldi sul conto risparmio'],
+  ['fisse', 'Spese fisse', 'il giorno della scadenza'],
+  ['settimana', 'Riepilogo della domenica', 'quanto hai speso nella settimana'],
+];
+
 export interface Settings {
   name: string;
   incomeFixed: number;
@@ -34,6 +46,8 @@ export interface Settings {
   onboarded: boolean;
   zeroEmptyDays: boolean;
   startPeriod?: { start: string; available: number; at: string };
+  push?: { subs: PushSub[] };
+  notify?: Partial<Record<NotifyKey, boolean>>;
   accounts?: { corrente: number; risparmio: number; at: string; names?: { corrente: string; risparmio: string }; extra?: { id: string; name: string; balance: number }[] };
   updatedAt: string;
 }

@@ -6,21 +6,22 @@ import { Icon } from '../ui';
 
 // Nuova spesa o entrata (e modifica di un movimento esistente).
 
-export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx: Tx, isNew: boolean) => void; onClose: () => void }) {
+export default function Add({ edit, prefill, onDone, onClose }: { edit?: Tx; prefill?: Partial<Tx>; onDone: (tx: Tx, isNew: boolean) => void; onClose: () => void }) {
+  const src = edit || prefill;
   const { db, addTx, updateTx, setPlan } = useStore();
   const txs = useTxs();
-  const [kind, setKind] = useState<Kind>(edit?.kind || 'out');
-  const [amount, setAmount] = useState(edit ? String(edit.amount).replace('.', ',') : '');
+  const [kind, setKind] = useState<Kind>(src?.kind || 'out');
+  const [amount, setAmount] = useState(src?.amount ? (Number.isInteger(src.amount) ? String(src.amount) : src.amount.toFixed(2).replace('.', ',')) : '');
   const cats = db.categories.filter((c) => c.kind === kind);
-  const [catId, setCatId] = useState(edit?.catId || '');
-  const [sub, setSub] = useState(edit?.sub || '');
-  const [method, setMethod] = useState(edit?.method || 'Apple Pay');
-  const [note, setNote] = useState(edit?.note || '');
-  const [date, setDate] = useState(edit?.date || iso(new Date()));
+  const [catId, setCatId] = useState(src?.catId || '');
+  const [sub, setSub] = useState(src?.sub || '');
+  const [method, setMethod] = useState(src?.method || 'Apple Pay');
+  const [note, setNote] = useState(src?.note || '');
+  const [date, setDate] = useState(src?.date || iso(new Date()));
   const [tripId, setTripId] = useState(edit?.tripId || '');
   const [newTrip, setNewTrip] = useState<string | null>(null);
   const openTrips = db.plan.trips.filter((t) => !t.done || t.id === edit?.tripId);
-  const favs = useMemo(() => (edit ? [] : frequent(txs)), [txs, edit]);
+  const favs = useMemo(() => (src ? [] : frequent(txs)), [txs, src]);
 
   const cat = cats.find((c) => c.id === catId);
   const v = parseAmount(amount);
@@ -34,7 +35,7 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
     if (!ok) return;
     const data = { kind, amount: v, catId, sub: sub || undefined, method, note: note.trim() || undefined, date, tripId: kind === 'out' && tripId ? tripId : undefined };
     if (edit) { updateTx(edit.id, data); onDone({ ...edit, ...data }, false); }
-    else onDone(addTx({ ...data, source: 'manual' }), true);
+    else onDone(addTx({ ...data, source: prefill?.source || 'manual' }), true);
   };
 
   return (
@@ -47,6 +48,7 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
         </div>
         <span style={{ width: 32 }} />
       </div>
+      {prefill?.source === 'applepay' && <span className="small" style={{ textAlign: 'center' }}>Arrivato da Apple Pay: scegli la categoria e salva.</span>}
 
       {favs.length > 0 && kind === 'out' && (
         <div className="pills">
@@ -62,7 +64,7 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
         <span style={{ position: 'relative', display: 'inline-block' }}>
           <span aria-hidden="true" className="num" style={{ visibility: 'hidden', whiteSpace: 'pre', fontSize: 44, fontWeight: 800, padding: '0 2px' }}>{amount || '0,00'}</span>
           <input aria-label="Importo" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="0,00"
-            autoFocus={!edit} style={{ position: 'absolute', inset: 0, width: '100%', border: 0, background: 'transparent', outline: 'none', fontSize: 44, fontWeight: 800, color, textAlign: 'center', padding: 0, caretColor: color }} />
+            autoFocus={!src} style={{ position: 'absolute', inset: 0, width: '100%', border: 0, background: 'transparent', outline: 'none', fontSize: 44, fontWeight: 800, color, textAlign: 'center', padding: 0, caretColor: color }} />
         </span>
         <span className="num" style={{ fontSize: 44, fontWeight: 800, color }}>€</span>
       </label>
