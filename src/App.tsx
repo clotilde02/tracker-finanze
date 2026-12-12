@@ -10,6 +10,7 @@ import Movimenti from './screens/Movimenti';
 import Add from './screens/Add';
 import Impostazioni from './screens/Impostazioni';
 import Pianifica from './screens/Pianifica';
+import Analisi from './screens/Analisi';
 
 type Tab = 'home' | 'mov' | 'pia' | 'ana' | 'imp';
 
@@ -108,15 +109,7 @@ function Shell() {
         {tab === 'home' && <Home onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
         {tab === 'mov' && <Movimenti onOpen={setOpen} />}
         {tab === 'pia' && <Pianifica toast={setToast} />}
-        {tab === 'ana' && (
-          <>
-            <h1 className="h1">Analisi</h1>
-            <div className="card empty">
-              <span style={{ fontWeight: 700, color: 'var(--ink)' }}>In arrivo nel prossimo step</span>
-              <span>Grafici del mese e dell’anno, viaggi e spunti.</span>
-            </div>
-          </>
-        )}
+        {tab === 'ana' && <Analisi />}
         {tab === 'imp' && <Impostazioni onBack={() => setTab('home')} />}
       </main>
 

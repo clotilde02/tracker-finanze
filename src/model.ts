@@ -21,6 +21,7 @@ export interface Tx {
   note?: string;
   source?: 'manual' | 'applepay' | 'auto';
   fixedId?: string;
+  tripId?: string;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
@@ -42,6 +43,7 @@ export interface Deposit { id: string; date: string; amount: number; note?: stri
 export interface Fixed { id: string; name: string; amount: number; day: number; catId: string; method: string; active: boolean; since: string }
 export interface Annual { id: string; name: string; amount: number; month: number; deposits: Deposit[] }
 export interface Event { id: string; name: string; day: number; month: number; recurring: boolean; year?: number; budget: number; quota: number; color: string; deposits: Deposit[] }
+export interface Trip { id: string; name: string; color: string; budget: number; start?: string; end?: string; done: boolean; createdAt: string }
 export interface Piggy { id: string; name: string; target: number; quota: number; color: string; deposits: Deposit[] }
 
 export interface Plan {
@@ -49,6 +51,7 @@ export interface Plan {
   annual: Annual[];
   events: Event[];
   piggies: Piggy[];
+  trips: Trip[];
   moves: { id: string; period: string; date: string; total: number; feste?: number; annuali?: number; salvadanai?: number; createdAt?: string }[];
 }
 
@@ -61,7 +64,7 @@ export interface DB {
   plan: Plan;
 }
 
-export const emptyPlan = (): Plan => ({ fixed: [], annual: [], events: [], piggies: [], moves: [] });
+export const emptyPlan = (): Plan => ({ fixed: [], annual: [], events: [], piggies: [], trips: [], moves: [] });
 
 /** Completa i dati salvati da versioni precedenti dell'app. */
 export function normalize(db: DB): DB {

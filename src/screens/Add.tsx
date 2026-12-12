@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { eur, iso, METHODS, parseAmount, type Kind, type Tx } from '../model';
+import { eur, iso, METHODS, PASTELS, parseAmount, uid, type Kind, type Tx } from '../model';
 import { useStore, useTxs } from '../store';
 import { frequent } from '../calc';
 import { Icon } from '../ui';
@@ -7,7 +7,7 @@ import { Icon } from '../ui';
 // Nuova spesa o entrata (e modifica di un movimento esistente).
 
 export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx: Tx, isNew: boolean) => void; onClose: () => void }) {
-  const { db, addTx, updateTx } = useStore();
+  const { db, addTx, updateTx, setPlan } = useStore();
   const txs = useTxs();
   const [kind, setKind] = useState<Kind>(edit?.kind || 'out');
   const [amount, setAmount] = useState(edit ? String(edit.amount).replace('.', ',') : '');
@@ -17,6 +17,9 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
   const [method, setMethod] = useState(edit?.method || 'Apple Pay');
   const [note, setNote] = useState(edit?.note || '');
   const [date, setDate] = useState(edit?.date || iso(new Date()));
+  const [tripId, setTripId] = useState(edit?.tripId || '');
+  const [newTrip, setNewTrip] = useState<string | null>(null);
+  const openTrips = db.plan.trips.filter((t) => !t.done || t.id === edit?.tripId);
   const favs = useMemo(() => (edit ? [] : frequent(txs)), [txs, edit]);
 
   const cat = cats.find((c) => c.id === catId);
@@ -29,7 +32,7 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
 
   const save = () => {
     if (!ok) return;
-    const data = { kind, amount: v, catId, sub: sub || undefined, method, note: note.trim() || undefined, date };
+    const data = { kind, amount: v, catId, sub: sub || undefined, method, note: note.trim() || undefined, date, tripId: kind === 'out' && tripId ? tripId : undefined };
     if (edit) { updateTx(edit.id, data); onDone({ ...edit, ...data }, false); }
     else onDone(addTx({ ...data, source: 'manual' }), true);
   };
@@ -80,6 +83,30 @@ export default function Add({ edit, onDone, onClose }: { edit?: Tx; onDone: (tx:
       {cat && cat.subs.length > 0 && (
         <div className="pills">
           {cat.subs.map((s) => <button key={s} className={`pill ${sub === s ? 'on' : ''}`} onClick={() => setSub(sub === s ? '' : s)}>{s}</button>)}
+        </div>
+      )}
+
+      {kind === 'out' && (catId === 'viaggi' || openTrips.length > 0) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontWeight: 700, fontSize: 14 }}>Viaggio{catId === 'viaggi' ? '' : ' (facoltativo)'}</span>
+          <div className="pills">
+            {openTrips.map((t) => (
+              <button key={t.id} className={`pill ${tripId === t.id ? 'on' : ''}`} onClick={() => setTripId(tripId === t.id ? '' : t.id)}>
+                <span className="dot" style={{ background: t.color, display: 'inline-block', marginRight: 6, verticalAlign: -1 }} />{t.name}
+              </button>
+            ))}
+            {newTrip === null && <button className="pill" onClick={() => setNewTrip('')}>+ Nuovo viaggio</button>}
+          </div>
+          {newTrip !== null && (
+            <div className="row">
+              <input className="input" autoFocus value={newTrip} onChange={(e) => setNewTrip(e.target.value)} placeholder="Nome del viaggio" aria-label="Nome del nuovo viaggio" />
+              <button className="btn small" disabled={!newTrip.trim()} onClick={() => {
+                const id = uid();
+                setPlan((p) => ({ ...p, trips: [...p.trips, { id, name: newTrip.trim(), color: PASTELS[p.trips.length % PASTELS.length], budget: 0, done: false, createdAt: new Date().toISOString() }] }));
+                setTripId(id); setNewTrip(null);
+              }}>Crea</button>
+            </div>
+          )}
         </div>
       )}
 
