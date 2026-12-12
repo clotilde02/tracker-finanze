@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { eur, iso, periodFor, dayLabel, type Tx } from './model';
+import { fixedDue } from './plan';
 import { useStore, useTxs } from './store';
 import { Icon, Sheet, Toast } from './ui';
 import Setup from './screens/Setup';
@@ -8,8 +9,12 @@ import Home from './screens/Home';
 import Movimenti from './screens/Movimenti';
 import Add from './screens/Add';
 import Impostazioni from './screens/Impostazioni';
+import Pianifica from './screens/Pianifica';
 
 type Tab = 'home' | 'mov' | 'pia' | 'ana' | 'imp';
+
+// evita doppioni se lo stesso controllo parte due volte di fila
+const autoDone = new Set<string>();
 
 export default function App() {
   const { conn, ready, db } = useStore();
@@ -30,8 +35,30 @@ function useAutoIncome() {
     const start = iso(p.start);
     if (s.startPeriod && s.startPeriod.start === start) return; // primo mese: si parte da "quanto ti resta"
     const has = db.transactions.some((t) => t.catId === 'fissa' && t.source === 'auto' && t.date === start);
-    if (!has) addTx({ kind: 'in', amount: s.incomeFixed, catId: 'fissa', sub: 'Stipendio', method: 'Bonifico', note: 'Entrata fissa', date: start, source: 'auto' });
+    const key = 'in:' + start;
+    if (has || autoDone.has(key)) return;
+    autoDone.add(key);
+    addTx({ kind: 'in', amount: s.incomeFixed, catId: 'fissa', sub: 'Stipendio', method: 'Bonifico', note: 'Entrata fissa', date: start, source: 'auto' });
   }, [db.settings, db.transactions, txs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function useAutoFixed() {
+  // Le spese fisse attive diventano un movimento il giorno in cui scadono.
+  const { db, addTx } = useStore();
+  useEffect(() => {
+    const s = db.settings;
+    if (!s.onboarded) return;
+    const since = s.startPeriod?.at || '';
+    for (const f of db.plan.fixed) {
+      if (!f.active) continue;
+      const { due, paid } = fixedDue(f, s.payDay);
+      const d = iso(due);
+      if (!paid || d < f.since || d < since) continue;
+      if (db.transactions.some((t) => t.fixedId === f.id && t.date === d) || autoDone.has(f.id + d)) continue;
+      autoDone.add(f.id + d);
+      addTx({ kind: 'out', amount: f.amount, catId: f.catId, note: f.name, method: f.method, date: d, source: 'auto', fixedId: f.id });
+    }
+  }, [db.plan.fixed, db.transactions, db.settings]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function Shell() {
@@ -42,6 +69,7 @@ function Shell() {
   const [open, setOpen] = useState<Tx | null>(null);
   const [toast, setToast] = useState<{ text: string; action?: string; onAction?: () => void } | null>(null);
   useAutoIncome();
+  useAutoFixed();
 
   const tabs: { id: Tab | 'add'; label: string; icon: string }[] = [
     { id: 'home', label: 'Home', icon: 'home' },
@@ -77,14 +105,15 @@ function Shell() {
         </div>
         {syncMsg && <div className="card" style={{ background: '#F6E7B0', border: 0, fontSize: 14 }}>{syncMsg}</div>}
         <InstallHint />
-        {tab === 'home' && <Home onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} />}
+        {tab === 'home' && <Home onAdd={() => setAdding(true)} onOpen={setOpen} onAll={() => setTab('mov')} onPlan={() => setTab('pia')} />}
         {tab === 'mov' && <Movimenti onOpen={setOpen} />}
-        {(tab === 'pia' || tab === 'ana') && (
+        {tab === 'pia' && <Pianifica toast={setToast} />}
+        {tab === 'ana' && (
           <>
-            <h1 className="h1">{tab === 'pia' ? 'Pianifica' : 'Analisi'}</h1>
+            <h1 className="h1">Analisi</h1>
             <div className="card empty">
               <span style={{ fontWeight: 700, color: 'var(--ink)' }}>In arrivo nel prossimo step</span>
-              <span>{tab === 'pia' ? 'Budget per categoria, spese fisse e annuali, feste e regali, salvadanai.' : 'Grafici del mese e dell’anno, viaggi e spunti.'}</span>
+              <span>Grafici del mese e dell’anno, viaggi e spunti.</span>
             </div>
           </>
         )}

@@ -1,5 +1,5 @@
 // Service worker: tiene l'app disponibile anche senza rete e riceve le notifiche.
-const CACHE = 'finanze-v1';
+const CACHE = 'finanze-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

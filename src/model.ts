@@ -20,6 +20,7 @@ export interface Tx {
   method?: string;
   note?: string;
   source?: 'manual' | 'applepay' | 'auto';
+  fixedId?: string;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
@@ -35,13 +36,39 @@ export interface Settings {
   updatedAt: string;
 }
 
+export interface Deposit { id: string; date: string; amount: number; note?: string; moveId?: string }
+
+export interface Fixed { id: string; name: string; amount: number; day: number; catId: string; method: string; active: boolean; since: string }
+export interface Annual { id: string; name: string; amount: number; month: number; deposits: Deposit[] }
+export interface Event { id: string; name: string; day: number; month: number; recurring: boolean; year?: number; budget: number; quota: number; color: string; deposits: Deposit[] }
+export interface Piggy { id: string; name: string; target: number; quota: number; color: string; deposits: Deposit[] }
+
+export interface Plan {
+  fixed: Fixed[];
+  annual: Annual[];
+  events: Event[];
+  piggies: Piggy[];
+  moves: { id: string; period: string; date: string; total: number; feste?: number; annuali?: number; salvadanai?: number }[];
+}
+
 export interface DB {
   version: 1;
   settings: Settings;
   categories: Category[];
   transactions: Tx[];
   budgets: Record<string, number>;
+  plan: Plan;
 }
+
+export const emptyPlan = (): Plan => ({ fixed: [], annual: [], events: [], piggies: [], moves: [] });
+
+/** Completa i dati salvati da versioni precedenti dell'app. */
+export function normalize(db: DB): DB {
+  const plan = { ...emptyPlan(), ...(db.plan || {}) };
+  return { ...emptyDB(), ...db, budgets: db.budgets || {}, plan };
+}
+
+export const PASTELS = ['#C6EBD9', '#FAD4C0', '#C7DEF5', '#E5D1F0', '#F6CFDC', '#F6E7B0', '#CFC6F2', '#D6E2C8'];
 
 export const METHODS = ['Apple Pay', 'Carta', 'Contanti', 'Bonifico'];
 
@@ -73,6 +100,7 @@ export function emptyDB(): DB {
     categories: DEFAULT_CATEGORIES,
     transactions: [],
     budgets: {},
+    plan: emptyPlan(),
   };
 }
 
@@ -157,6 +185,7 @@ export function mergeDB(local: DB, remote: DB): DB {
     settings,
     categories: useLocalMeta ? local.categories : remote.categories,
     budgets: useLocalMeta ? local.budgets : remote.budgets,
+    plan: useLocalMeta ? local.plan : remote.plan,
     transactions: [...byId.values()].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date))),
   };
 }

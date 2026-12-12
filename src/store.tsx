@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { emptyDB, mergeDB, uid, type DB, type Settings, type Tx } from './model';
+import { emptyDB, mergeDB, normalize, uid, type DB, type Plan, type Settings, type Tx } from './model';
 import { isConflict, readData, writeData, type Conn } from './github';
 
 // Il negozio dei dati: tiene una copia sul dispositivo e la sincronizza con GitHub.
@@ -26,6 +26,7 @@ interface Store {
   setSettings: (patch: Partial<Settings>) => void;
   setBudget: (catId: string, value: number) => void;
   setCategories: (cats: DB['categories']) => void;
+  setPlan: (fn: (p: Plan) => Plan) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -33,7 +34,7 @@ export const useStore = () => { const s = useContext(Ctx); if (!s) throw new Err
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [conn, setConn] = useState<Conn | null>(() => load<Conn | null>(K.conn, null));
-  const [db, setDb] = useState<DB>(() => load<DB>(K.db, emptyDB()));
+  const [db, setDb] = useState<DB>(() => normalize(load<DB>(K.db, emptyDB())));
   const [ready, setReady] = useState(false);
   const [sync, setSync] = useState<SyncState>('idle');
   const [syncMsg, setSyncMsg] = useState('');
@@ -65,7 +66,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           if (!isConflict(e)) throw e;
           const remote = await readData<DB>(conn);
-          if (remote) { sha.current = remote.sha; commit(mergeDB(dbRef.current, remote.data), true); }
+          if (remote) { sha.current = remote.sha; commit(mergeDB(dbRef.current, normalize(remote.data)), true); }
           else sha.current = null;
         }
       }
@@ -93,8 +94,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const remote = await readData<DB>(conn);
       if (remote) {
         sha.current = remote.sha; keep(K.sha, remote.sha);
-        if (dirty.current) { commit(mergeDB(dbRef.current, remote.data), true); schedule(); }
-        else commit(remote.data, false);
+        if (dirty.current) { commit(mergeDB(dbRef.current, normalize(remote.data)), true); schedule(); }
+        else commit(normalize(remote.data), false);
       } else {
         sha.current = null; keep(K.sha, null);
         if (dbRef.current.settings.onboarded) { dirty.current = true; schedule(); }
@@ -138,6 +139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     removeTx: (id) => mutate((d) => ({ ...d, transactions: d.transactions.map((t) => (t.id === id ? { ...t, deleted: true, updatedAt: now() } : t)) })),
     restoreTx: (id) => mutate((d) => ({ ...d, transactions: d.transactions.map((t) => (t.id === id ? { ...t, deleted: false, updatedAt: now() } : t)) })),
     setSettings: (patch) => mutate((d) => ({ ...d, settings: { ...d.settings, ...patch, updatedAt: now() } })),
+    setPlan: (fn) => mutate((d) => ({ ...d, plan: fn(d.plan), settings: { ...d.settings, updatedAt: now() } })),
     setCategories: (cats) => mutate((d) => ({ ...d, categories: cats, settings: { ...d.settings, updatedAt: now() } })),
     setBudget: (catId, value) => mutate((d) => ({ ...d, budgets: { ...d.budgets, [catId]: value }, settings: { ...d.settings, updatedAt: now() } })),
   }), [conn, db, ready, sync, syncMsg, refresh, mutate, commit]);
