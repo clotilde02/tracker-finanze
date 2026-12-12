@@ -44,7 +44,10 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
         <h2 className="h2">Dati</h2>
         <div className="between" style={{ fontSize: 14 }}><span className="small">Repository</span><span style={{ fontWeight: 600 }}>{conn?.repo}</span></div>
         <div className="between" style={{ fontSize: 14 }}><span className="small">Movimenti salvati</span><span style={{ fontWeight: 600 }}>{db.transactions.filter((t) => !t.deleted).length}</span></div>
-        <button className="btn ghost small" disabled={sync === 'loading'} onClick={() => void refresh()}><Icon name="sync" size={16} /> Aggiorna adesso</button>
+        <div className="row">
+          <button className="btn ghost small" disabled={sync === 'loading'} onClick={() => void refresh()}><Icon name="sync" size={16} /> Aggiorna i dati</button>
+          <button className="btn ghost small" onClick={async () => { try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch { /* niente */ } window.location.reload(); }}>Ricarica l’app</button>
+        </div>
         {!confirmOut ? (
           <button className="link" style={{ color: 'var(--red)', alignSelf: 'flex-start' }} onClick={() => setConfirmOut(true)}>Scollega questo dispositivo</button>
         ) : (
@@ -54,7 +57,7 @@ export default function Impostazioni({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </div>
-      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.3</span>
+      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.4</span>
     </>
   );
 }

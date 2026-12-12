@@ -1,6 +1,6 @@
 // Service worker: tiene l'app disponibile anche senza rete e riceve le notifiche.
-const CACHE = 'finanze-v3';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './apple-touch-icon.png'];
+const CACHE = 'finanze-v4';
+const SHELL = ['./manifest.webmanifest', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -18,7 +18,12 @@ self.addEventListener('fetch', (event) => {
   // I dati passano sempre dalla rete: mai dalla cache.
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).catch(() => caches.match('./index.html')));
+    // la pagina arriva sempre fresca dalla rete, così gli aggiornamenti si vedono subito
+    event.respondWith(
+      fetch(req, { cache: 'no-store' })
+        .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('./index.html', copy)); return res; })
+        .catch(() => caches.match('./index.html'))
+    );
     return;
   }
   event.respondWith(
