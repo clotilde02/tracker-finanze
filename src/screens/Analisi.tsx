@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { monthAnalysis, tripRange, tripStats, tripStatus, tripTips, yearAnalysis, type TripStatus } from '../analysis';
-import { dayLabel, eur, PASTELS, parseAmount, uid, type Trip } from '../model';
+import { dayLabel, eur, PASTELS, parseAmount, uid, type Trip, untaggedInRange } from '../model';
 import { useStore, useTxs } from '../store';
 import { piggyInfo } from '../plan';
 import { Icon, Sheet } from '../ui';
@@ -346,7 +346,8 @@ function Viaggi() {
 }
 
 function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
-  const { db, setPlan } = useStore();
+  const store = useStore();
+  const { db, setPlan } = store;
   const [name, setName] = useState(trip?.name || '');
   const [budget, setBudget] = useState(trip?.budget ? String(trip.budget) : '');
   const [start, setStart] = useState(trip?.start || '');
@@ -354,18 +355,24 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
   const [color, setColor] = useState(trip?.color || PASTELS[db.plan.trips.length % PASTELS.length]);
   const [done, setDone] = useState(trip?.done || false);
   const [piggyId, setPiggyId] = useState(trip?.piggyId || '');
+  const [autoTag, setAutoTag] = useState(trip?.autoTag !== false);
+  const { updateTx } = store;
+  const past = untaggedInRange(db.transactions, start, end);
+  const [takePast, setTakePast] = useState(true);
   const freePiggies = db.plan.piggies.filter((g) => !db.plan.trips.some((x) => x.piggyId === g.id && x.id !== trip?.id));
   const [sure, setSure] = useState(false);
   const b = parseAmount(budget);
   const save = () => {
     const pg = db.plan.piggies.find((g) => g.id === piggyId);
-    const t: Trip = { id: trip?.id || uid(), name: name.trim(), budget: Number.isFinite(b) && b > 0 ? b : pg ? pg.target : 0, start: start || undefined, end: end || undefined, color, done, createdAt: trip?.createdAt || new Date().toISOString(), piggyId: piggyId || undefined };
+    const t: Trip = { id: trip?.id || uid(), name: name.trim(), budget: Number.isFinite(b) && b > 0 ? b : pg ? pg.target : 0, start: start || undefined, end: end || undefined, color, done, createdAt: trip?.createdAt || new Date().toISOString(), piggyId: piggyId || undefined, autoTag };
     setPlan((p) => ({
       ...p,
       trips: trip ? p.trips.map((x) => (x.id === t.id ? t : x)) : [...p.trips, t],
       // budget del viaggio e obiettivo del salvadanaio collegato restano uguali
       piggies: t.piggyId && t.budget > 0 ? p.piggies.map((g) => (g.id === t.piggyId ? { ...g, target: t.budget } : g)) : p.piggies,
     }));
+    // le spese già segnate in quei giorni entrano nel viaggio
+    if (autoTag && takePast) for (const x of past) updateTx(x.id, { tripId: t.id });
     onClose();
   };
   return (
@@ -385,6 +392,18 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
               {freePiggies.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </label>
+        )}
+        {start && end && (
+          <div className="between" style={{ gap: 12 }}>
+            <span style={{ display: 'flex', flexDirection: 'column' }}><span style={{ fontSize: 14, fontWeight: 600 }}>Spese automatiche nel viaggio</span><span className="tiny">Quello che spendi in quei giorni finisce da solo qui</span></span>
+            <Switch on={autoTag} onClick={() => setAutoTag(!autoTag)} label="Spese automatiche nel viaggio" />
+          </div>
+        )}
+        {start && end && autoTag && past.length > 0 && (
+          <div className="between" style={{ gap: 12 }}>
+            <span style={{ display: 'flex', flexDirection: 'column' }}><span style={{ fontSize: 14, fontWeight: 600 }}>Aggiungi le spese già segnate</span><span className="tiny">{past.length === 1 ? '1 spesa' : `${past.length} spese`} di quei giorni, per {eur(past.reduce((a, x) => a + x.amount, 0))}</span></span>
+            <Switch on={takePast} onClick={() => setTakePast(!takePast)} label="Aggiungi le spese già segnate" />
+          </div>
         )}
         {piggyId && <span className="tiny">Budget del viaggio e obiettivo del salvadanaio restano uguali: se cambi uno, si aggiorna anche l’altro.{!budget.trim() ? ' Senza budget uso l’obiettivo del salvadanaio.' : ''}</span>}
         <span style={{ fontSize: 13, fontWeight: 600 }}>Colore</span>

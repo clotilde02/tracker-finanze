@@ -67,7 +67,7 @@ export default function Impostazioni({ onBack, onReview }: { onBack: () => void;
           </div>
         )}
       </div>
-      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.11</span>
+      <span className="tiny" style={{ textAlign: 'center' }}>Le mie finanze · versione 0.12</span>
     </>
   );
 }

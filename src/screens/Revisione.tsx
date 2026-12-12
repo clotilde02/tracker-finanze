@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { summarize } from '../calc';
-import { cap, eur, iso, MONTHS, parseISO, type Tx } from '../model';
+import { cap, eur, iso, MONTHS, parseISO, tripForDate, type Tx } from '../model';
 import { parseInbox } from '../inbox';
 import { useStore, useTxs } from '../store';
 import { Icon } from '../ui';
@@ -117,7 +117,7 @@ export default function Revisione({ onClose, onConfirm, onAddFor }: { onClose: (
               <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
                 {it.amount > 0 && opts.map((cid) => {
                   const c = db.categories.find((x) => x.id === cid); if (!c) return null;
-                  return <button key={cid} style={pill(false)} onClick={() => { addTx({ kind: 'out', amount: it.amount, catId: cid, sub: it.guess?.catId === cid ? it.guess.sub : undefined, method: 'Apple Pay', note: it.merchant, date: it.date, source: 'applepay' }); void resolveInbox(it.number); }}>{c.name}</button>;
+                  return <button key={cid} style={pill(false)} onClick={() => { addTx({ kind: 'out', amount: it.amount, catId: cid, sub: it.guess?.catId === cid ? it.guess.sub : undefined, method: 'Apple Pay', note: it.merchant, date: it.date, source: 'applepay', tripId: tripForDate(db.plan.trips, it.date)?.id }); void resolveInbox(it.number); }}>{c.name}</button>;
                 })}
                 <button style={pill(false)} onClick={() => onConfirm({ kind: 'out', amount: it.amount || undefined, method: 'Apple Pay', note: it.merchant, date: it.date, catId: it.guess?.catId, sub: it.guess?.sub, source: 'applepay' }, it.number)}>{it.amount ? 'Altro…' : 'Completa'}</button>
                 <button className="link" style={{ fontSize: 13, marginLeft: 'auto' }} onClick={() => void resolveInbox(it.number)}>Ignora</button>

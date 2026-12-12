@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { eur, iso, METHODS, PASTELS, parseAmount, uid, type Kind, type Tx } from '../model';
+import { eur, iso, METHODS, PASTELS, parseAmount, uid, type Kind, type Tx, tripForDate } from '../model';
 import { useStore, useTxs } from '../store';
 import { frequent } from '../calc';
 import { Icon } from '../ui';
@@ -18,9 +18,13 @@ export default function Add({ edit, prefill, onDone, onClose }: { edit?: Tx; pre
   const [method, setMethod] = useState(src?.method || 'Apple Pay');
   const [note, setNote] = useState(src?.note || '');
   const [date, setDate] = useState(src?.date || iso(new Date()));
-  const [tripId, setTripId] = useState(edit?.tripId || '');
+  // durante un viaggio la spesa va da sola nel viaggio di quei giorni (si può togliere)
+  const auto = !edit && kind === 'out' ? tripForDate(db.plan.trips, date) : undefined;
+  const [tripPick, setTripPick] = useState<string | null>(edit ? edit.tripId || '' : null);
+  const tripId = tripPick ?? auto?.id ?? '';
+  const setTripId = (v: string) => setTripPick(v);
   const [newTrip, setNewTrip] = useState<string | null>(null);
-  const openTrips = db.plan.trips.filter((t) => !t.done || t.id === edit?.tripId);
+  const openTrips = db.plan.trips.filter((t) => !t.done || t.id === edit?.tripId || t.id === auto?.id);
   const favs = useMemo(() => (src ? [] : frequent(txs)), [txs, src]);
 
   const cat = cats.find((c) => c.id === catId);
@@ -88,9 +92,10 @@ export default function Add({ edit, prefill, onDone, onClose }: { edit?: Tx; pre
         </div>
       )}
 
-      {kind === 'out' && (catId === 'viaggi' || openTrips.length > 0) && (
+      {kind === 'out' && (catId === 'viaggi' || openTrips.length > 0 || !!auto) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <span style={{ fontWeight: 700, fontSize: 14 }}>Viaggio{catId === 'viaggi' ? '' : ' (facoltativo)'}</span>
+          {auto && tripPick === null && <span className="tiny">Sei in viaggio: la metto in {auto.name}. Toccalo per toglierla.</span>}
           <div className="pills">
             {openTrips.map((t) => (
               <button key={t.id} className={`pill ${tripId === t.id ? 'on' : ''}`} onClick={() => setTripId(tripId === t.id ? '' : t.id)}>

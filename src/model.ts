@@ -59,7 +59,20 @@ export interface Deposit { id: string; date: string; amount: number; note?: stri
 export interface Fixed { id: string; name: string; amount: number; day: number; catId: string; method: string; active: boolean; since: string }
 export interface Annual { id: string; name: string; amount: number; month: number; deposits: Deposit[] }
 export interface Event { id: string; name: string; day: number; month: number; recurring: boolean; year?: number; budget: number; quota: number; color: string; deposits: Deposit[] }
-export interface Trip { id: string; name: string; color: string; budget: number; start?: string; end?: string; done: boolean; createdAt: string; piggyId?: string }
+export interface Trip { id: string; name: string; color: string; budget: number; start?: string; end?: string; done: boolean; createdAt: string; piggyId?: string; autoTag?: boolean }
+
+/** Il viaggio in corso in quella data: le spese di quei giorni ci finiscono da sole. */
+export function tripForDate(trips: Trip[], date: string): Trip | undefined {
+  return trips
+    .filter((t) => t.autoTag !== false && t.start && t.end && t.start <= date && date <= t.end)
+    .sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0];
+}
+
+/** Spese già segnate nei giorni del viaggio e non ancora assegnate a un viaggio. */
+export function untaggedInRange(txs: Tx[], start?: string, end?: string) {
+  if (!start || !end) return [];
+  return txs.filter((t) => !t.deleted && t.kind === 'out' && !t.fixedId && t.source !== 'auto' && t.date >= start && t.date <= end && !t.tripId);
+}
 export interface Piggy { id: string; name: string; target: number; quota: number; color: string; deposits: Deposit[] }
 
 export interface Plan {
