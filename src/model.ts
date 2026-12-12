@@ -33,7 +33,7 @@ export interface Settings {
   onboarded: boolean;
   zeroEmptyDays: boolean;
   startPeriod?: { start: string; available: number; at: string };
-  accounts?: { corrente: number; risparmio: number; at: string };
+  accounts?: { corrente: number; risparmio: number; at: string; names?: { corrente: string; risparmio: string }; extra?: { id: string; name: string; balance: number }[] };
   updatedAt: string;
 }
 

@@ -9,6 +9,7 @@ export interface MonthSummary {
   available: number;
   perDay: number;
   saved: number;
+  freePct: number;
   byCat: { catId: string; total: number }[];
   txs: Tx[];
 }
@@ -29,7 +30,9 @@ export function summarize(db: DB, txs: Tx[], today = new Date(), offset = 0): Mo
   for (const t of list) if (t.kind === 'out') map.set(t.catId, (map.get(t.catId) || 0) + t.amount);
   const byCat = [...map.entries()].map(([catId, total]) => ({ catId, total })).sort((a, b) => b.total - a.total);
   const perDay = period.daysLeft > 0 ? Math.max(0, available) / period.daysLeft : 0;
-  return { period, income, spent, available, perDay, saved, byCat, txs: list };
+  const base = (fromStart ? sp.available : 0) + cIn;
+  const freePct = base > 0 ? Math.max(0, available) / base : 0;
+  return { period, income, spent, available, perDay, saved, freePct, byCat, txs: list };
 }
 
 /** Le spese che fai più spesso, per inserirle con un tocco. */
@@ -52,7 +55,9 @@ export function accountsNow(db: DB, txs: Tx[]) {
   const flow = after.reduce((s, t) => s + (t.kind === 'in' ? t.amount : -t.amount), 0);
   const moved = (db.plan?.moves || []).filter((m) => (m.createdAt || m.date + 'T23:59') > a.at).reduce((s, m) => s + m.total, 0);
   const r = (v: number) => Math.round(v * 100) / 100;
-  return { corrente: r(a.corrente + flow - moved), risparmio: r(a.risparmio + moved), at: a.at };
+  const extra = a.extra || [];
+  const corrente = r(a.corrente + flow - moved), risparmio = r(a.risparmio + moved);
+  return { corrente, risparmio, at: a.at, extra, names: a.names || { corrente: 'Conto corrente', risparmio: 'Conto risparmio' }, total: r(corrente + risparmio + extra.reduce((x, e) => x + e.balance, 0)) };
 }
 
 /** Medie del mese: solo le spese variabili (senza le fisse segnate in automatico). */

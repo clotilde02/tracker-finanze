@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { accountsNow, averages, summarize } from '../calc';
-import { dayLabel, eur, parseAmount, type Tx } from '../model';
+import { dayLabel, eur, parseAmount, uid, type Tx } from '../model';
 import { useStore, useTxs } from '../store';
 import { Icon, Sheet } from '../ui';
 import { dateLabel, eventInfo, fixedDue, moveSummary, nextPayday } from '../plan';
@@ -31,13 +31,16 @@ export default function Home({ onAdd, onOpen, onAll, onPlan }: { onAdd: () => vo
         </div>
       </div>
 
-      <button className="card" onClick={() => current && setDaily(!daily)} style={{ textAlign: 'left', cursor: current ? 'pointer' : 'default' }}>
-        <span className="small">{current ? (daily ? 'Puoi spendere oggi' : 'Disponibile fino al ' + m.period.end.getDate()) : 'Avanzato a fine mese'}</span>
-        <span className="num" style={{ fontSize: 38, fontWeight: 800, letterSpacing: -0.5, color: m.available < 0 ? 'var(--red)' : 'var(--ink)' }}>
-          {eur(current && daily ? Math.floor(m.perDay) : m.available)}
+      <button className="card" onClick={() => current && setDaily(!daily)} style={{ textAlign: 'left', cursor: current ? 'pointer' : 'default', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Ring pct={m.freePct} />
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+          <span className="small">{current ? (daily ? 'Puoi spendere oggi' : 'Disponibile fino al ' + m.period.end.getDate()) : 'Avanzato a fine mese'}</span>
+          <span className="num" style={{ fontSize: 36, fontWeight: 800, letterSpacing: -0.5, lineHeight: 1.1, color: m.available < 0 ? 'var(--red)' : 'var(--ink)' }}>
+            {eur(current && daily ? Math.floor(m.perDay) : m.available)}
+          </span>
+          {current && <span style={{ fontSize: 14 }}>{daily ? `per ${m.period.daysLeft} giorni · tocca per il mese` : `circa ${eur(Math.floor(m.perDay))} al giorno · ${m.period.daysLeft} giorni`}</span>}
+          {m.saved > 0 && <span className="tiny">già tolti {eur(m.saved)} messi sul conto risparmio</span>}
         </span>
-        {current && <span style={{ fontSize: 14 }}>{daily ? `per ${m.period.daysLeft} giorni · tocca per il mese` : `circa ${eur(Math.floor(m.perDay))} al giorno · ${m.period.daysLeft} giorni`}</span>}
-        {m.saved > 0 && <span className="tiny">già tolti {eur(m.saved)} messi sul conto risparmio</span>}
       </button>
 
       <div className="grid2">
@@ -202,12 +205,18 @@ function Accounts() {
       <div className="between"><h2 className="h2">I tuoi conti</h2><button className="link" onClick={() => { setCheck(!check); setBank(''); }}>{check ? 'Chiudi' : 'Controlla con la banca'}</button></div>
       <div className="grid2">
         <button onClick={() => setEdit(true)} style={{ background: 'var(--soft)', border: 0, borderRadius: 14, padding: '10px 12px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="tiny">Conto corrente</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.corrente)}</span>
+          <span className="tiny">{acc.names.corrente}</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.corrente)}</span>
         </button>
         <button onClick={() => setEdit(true)} style={{ background: '#C6EBD9', border: 0, borderRadius: 14, padding: '10px 12px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="tiny" style={{ color: '#1F5A42' }}>Conto risparmio</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.risparmio)}</span>
+          <span className="tiny" style={{ color: '#1F5A42' }}>{acc.names.risparmio}</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(acc.risparmio)}</span>
         </button>
+        {acc.extra.map((x) => (
+          <button key={x.id} onClick={() => setEdit(true)} style={{ background: '#F1EEFC', border: 0, borderRadius: 14, padding: '10px 12px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="tiny">{x.name}</span><span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{eur(x.balance)}</span>
+          </button>
+        ))}
       </div>
+      <div className="between"><span className="small">In tutto <b className="num" style={{ color: 'var(--ink)' }}>{eur(acc.total)}</b></span><button className="link" onClick={() => setEdit(true)}>Modifica</button></div>
       {check && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid #F1ECF5', paddingTop: 10 }}>
           <input className="input num" inputMode="decimal" placeholder="Saldo del conto corrente in banca" value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Saldo in banca" />
@@ -226,21 +235,66 @@ function Accounts() {
   );
 }
 
-function AccountsForm({ onClose, current }: { onClose: () => void; current?: { corrente: number; risparmio: number } }) {
+function AccountsForm({ onClose, current }: { onClose: () => void; current?: { corrente: number; risparmio: number; names: { corrente: string; risparmio: string }; extra: { id: string; name: string; balance: number }[] } }) {
   const { setSettings } = useStore();
-  const [c, setC] = useState(current ? String(current.corrente).replace('.', ',') : '');
-  const [r, setR] = useState(current ? String(current.risparmio).replace('.', ',') : '');
+  const fmt = (v: number) => String(v).replace('.', ',');
+  const [n1, setN1] = useState(current?.names.corrente || 'Conto corrente');
+  const [n2, setN2] = useState(current?.names.risparmio || 'Conto risparmio');
+  const [c, setC] = useState(current ? fmt(current.corrente) : '');
+  const [r, setR] = useState(current ? fmt(current.risparmio) : '');
+  const [extra, setExtra] = useState((current?.extra || []).map((x) => ({ ...x, v: fmt(x.balance) })));
   const cv = parseAmount(c), rv = parseAmount(r);
-  const ok = Number.isFinite(cv) && (Number.isFinite(rv) || !r.trim());
+  const ok = Number.isFinite(cv) && (Number.isFinite(rv) || !r.trim()) && extra.every((x) => x.name.trim() && Number.isFinite(parseAmount(x.v)));
+  const save = () => {
+    setSettings({ accounts: {
+      corrente: cv, risparmio: Number.isFinite(rv) ? rv : 0, at: new Date().toISOString(),
+      names: { corrente: n1.trim() || 'Conto corrente', risparmio: n2.trim() || 'Conto risparmio' },
+      extra: extra.map((x) => ({ id: x.id, name: x.name.trim(), balance: parseAmount(x.v) })),
+    } });
+    onClose();
+  };
+  const pair = (name: string, setName: (v: string) => void, val: string, setVal: (v: string) => void, ph: string, extraBtn?: React.ReactNode) => (
+    <div className="row" style={{ alignItems: 'flex-end' }}>
+      <label className="label" style={{ flex: 1.3 }}>Nome<input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="label" style={{ flex: 1 }}>Saldo oggi<input className="input num" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} placeholder={ph} /></label>
+      {extraBtn}
+    </div>
+  );
   return (
     <Sheet label="Saldi dei conti" onClose={onClose}>
       <div className="between"><h2 className="h1" style={{ fontSize: 22 }}>I tuoi conti</h2><button className="link" aria-label="Chiudi" onClick={onClose} style={{ color: 'var(--ink)' }}><Icon name="close" /></button></div>
       <div className="card">
-        <label className="label">Conto corrente, oggi<input className="input num" inputMode="decimal" value={c} onChange={(e) => setC(e.target.value)} placeholder="Es. 1.240" /></label>
-        <label className="label">Conto risparmio, oggi<input className="input num" inputMode="decimal" value={r} onChange={(e) => setR(e.target.value)} placeholder="Es. 2.380" /></label>
-        <span className="tiny">Da adesso li aggiorno io: spese ed entrate cambiano il corrente, lo spostamento del mese passa dal corrente al risparmio.</span>
+        <span className="tiny" style={{ fontWeight: 700 }}>Dove arrivano stipendio e spese</span>
+        {pair(n1, setN1, c, setC, 'Es. 1.240')}
+        <span className="tiny" style={{ fontWeight: 700, paddingTop: 6 }}>Dove sposti i risparmi del mese</span>
+        {pair(n2, setN2, r, setR, 'Es. 2.380')}
+        {extra.length > 0 && <span className="tiny" style={{ fontWeight: 700, paddingTop: 6 }}>Altri conti (li aggiorni tu)</span>}
+        {extra.map((x, i) => (
+          <div key={x.id}>{pair(x.name, (v) => setExtra(extra.map((y, k) => (k === i ? { ...y, name: v } : y))), x.v, (v) => setExtra(extra.map((y, k) => (k === i ? { ...y, v } : y))), '€',
+            <button className="link" aria-label={`Togli ${x.name}`} onClick={() => setExtra(extra.filter((_, k) => k !== i))} style={{ color: 'var(--red)', marginBottom: 2 }}><Icon name="trash" size={18} /></button>)}</div>
+        ))}
+        <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setExtra([...extra, { id: uid(), name: '', balance: 0, v: '' }])}>+ Aggiungi un conto (PayPal, contanti, carta prepagata…)</button>
+        <span className="tiny">Da adesso aggiorno io il primo con spese ed entrate, e sposto sul secondo i risparmi del mese.</span>
       </div>
-      <button className="btn" disabled={!ok} onClick={() => { setSettings({ accounts: { corrente: cv, risparmio: Number.isFinite(rv) ? rv : 0, at: new Date().toISOString() } }); onClose(); }}>Salva</button>
+      <button className="btn" disabled={!ok} onClick={save}>Salva</button>
     </Sheet>
+  );
+}
+
+function Ring({ pct }: { pct: number }) {
+  const r = 40, c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(1, pct));
+  const color = p < 0.15 ? '#E58C8C' : p < 0.35 ? '#F2B880' : 'var(--primary)';
+  return (
+    <span style={{ position: 'relative', width: 96, height: 96, flex: 'none' }} aria-label={`${Math.round(p * 100)}% ancora libero`}>
+      <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
+        <circle cx="48" cy="48" r={r} fill="none" stroke="#EFEAF6" strokeWidth="10" />
+        <circle cx="48" cy="48" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * p} ${c}`} transform="rotate(-90 48 48)" />
+      </svg>
+      <span style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        <span className="num" style={{ fontSize: 18, fontWeight: 800 }}>{Math.round(p * 100)}%</span>
+        <span className="tiny" style={{ fontSize: 10 }}>libero</span>
+      </span>
+    </span>
   );
 }
