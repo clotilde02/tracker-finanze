@@ -43,7 +43,7 @@ export interface Deposit { id: string; date: string; amount: number; note?: stri
 export interface Fixed { id: string; name: string; amount: number; day: number; catId: string; method: string; active: boolean; since: string }
 export interface Annual { id: string; name: string; amount: number; month: number; deposits: Deposit[] }
 export interface Event { id: string; name: string; day: number; month: number; recurring: boolean; year?: number; budget: number; quota: number; color: string; deposits: Deposit[] }
-export interface Trip { id: string; name: string; color: string; budget: number; start?: string; end?: string; done: boolean; createdAt: string }
+export interface Trip { id: string; name: string; color: string; budget: number; start?: string; end?: string; done: boolean; createdAt: string; piggyId?: string }
 export interface Piggy { id: string; name: string; target: number; quota: number; color: string; deposits: Deposit[] }
 
 export interface Plan {

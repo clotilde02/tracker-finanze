@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { monthAnalysis, shortDate, tripStats, tripTips, yearAnalysis } from '../analysis';
 import { dayLabel, eur, PASTELS, parseAmount, uid, type Trip } from '../model';
 import { useStore, useTxs } from '../store';
+import { piggyInfo } from '../plan';
 import { Icon, Sheet } from '../ui';
 import { Switch } from './Pianifica';
 
@@ -267,6 +268,8 @@ function Viaggi() {
                   <span className="num" style={{ fontSize: 18, fontWeight: 800 }}>{eur(Math.round(s.spent))}</span>
                 </span>
                 {t.budget > 0 && <span className="bar" style={{ height: 6, width: '100%' }}><span style={{ width: pct(Math.min(1, s.spent / t.budget)), background: s.spent > t.budget ? '#EE9C9C' : t.color }} /></span>}
+                {(() => { const g = db.plan.piggies.find((x) => x.id === t.piggyId); if (!g) return null; const gi = piggyInfo(g, db.settings.payDay);
+                  return <span style={{ fontSize: 13, background: g.color, borderRadius: 10, padding: '6px 10px', alignSelf: 'flex-start' }}>Salvadanaio: {eur(gi.saldo)} da parte su {eur(g.target)}{s.spent > 0 ? ` · copre il ${Math.min(100, Math.round((gi.saldo / s.spent) * 100))}% delle spese` : ''}</span>; })()}
                 <span className="tiny">{t.budget > 0 ? (s.left >= 0 ? `${eur(Math.round(s.left))} sotto il budget di ${eur(t.budget)}` : `${eur(Math.round(-s.left))} oltre il budget di ${eur(t.budget)}`) : 'Senza budget'}{s.days ? ` · ${eur(Math.round(s.perDay))} al giorno` : ''}</span>
               </button>
               {isOpen && (
@@ -308,10 +311,13 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
   const [end, setEnd] = useState(trip?.end || '');
   const [color, setColor] = useState(trip?.color || PASTELS[db.plan.trips.length % PASTELS.length]);
   const [done, setDone] = useState(trip?.done || false);
+  const [piggyId, setPiggyId] = useState(trip?.piggyId || '');
+  const freePiggies = db.plan.piggies.filter((g) => !db.plan.trips.some((x) => x.piggyId === g.id && x.id !== trip?.id));
   const [sure, setSure] = useState(false);
   const b = parseAmount(budget);
   const save = () => {
-    const t: Trip = { id: trip?.id || uid(), name: name.trim(), budget: Number.isFinite(b) ? b : 0, start: start || undefined, end: end || undefined, color, done, createdAt: trip?.createdAt || new Date().toISOString() };
+    const pg = db.plan.piggies.find((g) => g.id === piggyId);
+    const t: Trip = { id: trip?.id || uid(), name: name.trim(), budget: Number.isFinite(b) && b > 0 ? b : pg ? pg.target : 0, start: start || undefined, end: end || undefined, color, done, createdAt: trip?.createdAt || new Date().toISOString(), piggyId: piggyId || undefined };
     setPlan((p) => ({ ...p, trips: trip ? p.trips.map((x) => (x.id === t.id ? t : x)) : [...p.trips, t] }));
     onClose();
   };
@@ -325,6 +331,15 @@ function TripForm({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
           <label className="label">Dal<input className="input" type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
           <label className="label">Al<input className="input" type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} /></label>
         </div>
+        {freePiggies.length > 0 && (
+          <label className="label">Salvadanaio collegato
+            <select className="input" value={piggyId} onChange={(e) => setPiggyId(e.target.value)}>
+              <option value="">Nessuno</option>
+              {freePiggies.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </label>
+        )}
+        {piggyId && <span className="tiny">Nel viaggio vedrai quanto hai messo da parte e quanto copre delle spese.{!budget.trim() ? ' Se non metti un budget, uso l’obiettivo del salvadanaio.' : ''}</span>}
         <span style={{ fontSize: 13, fontWeight: 600 }}>Colore</span>
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           {PASTELS.map((c) => <button key={c} aria-label="Colore" onClick={() => setColor(c)} style={{ width: 34, height: 34, borderRadius: '50%', background: c, border: color === c ? '3px solid var(--ink)' : '1px solid var(--line)' }} />)}

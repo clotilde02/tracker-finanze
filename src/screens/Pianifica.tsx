@@ -3,6 +3,7 @@ import { summarize } from '../calc';
 import { eur, iso, MONTHS, METHODS, PASTELS, parseAmount, uid, type Annual, type Deposit, type Event, type Fixed, type Piggy, type Plan } from '../model';
 import { annualInfo, dateLabel, eventInfo, fixedDue, moveSummary, nextPayday, piggyInfo } from '../plan';
 import { useStore, useTxs } from '../store';
+import { tripStats } from '../analysis';
 import { Icon, Sheet } from '../ui';
 
 type T = 'budget' | 'fisse' | 'risp';
@@ -232,6 +233,7 @@ function RispTab({ setOpen, toast }: { setOpen: (o: Open) => void; toast: (t: { 
                 <span className="num" style={{ fontSize: 22, fontWeight: 800 }}>{eur(i.saldo)}</span>
                 <span className="bar" style={{ height: 6, background: '#fff' }}><span style={{ width: `${Math.min(100, (i.saldo / g.target) * 100)}%`, background: 'var(--ink)' }} /></span>
                 <span className="tiny" style={{ color: '#4A4458' }}>su {eur(g.target)} · {eur(g.quota)} al mese</span>
+                {db.plan.trips.some((tr) => tr.piggyId === g.id) && <span className="tiny" style={{ color: '#4A4458', fontWeight: 700 }}>✈ {db.plan.trips.find((tr) => tr.piggyId === g.id)!.name}</span>}
               </button>
             );
           })}
@@ -354,6 +356,9 @@ function AnnualView({ id, onClose, onEdit }: { id: string; onClose: () => void; 
 
 function PiggyView({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (g: Piggy) => void }) {
   const { db, setPlan } = useStore();
+  const txs = useTxs();
+  const trip = db.plan.trips.find((t) => t.piggyId === id);
+  const ts = trip ? tripStats(db, txs, trip) : null;
   const g = db.plan.piggies.find((x) => x.id === id);
   if (!g) return null;
   const i = piggyInfo(g, db.settings.payDay);
@@ -367,6 +372,14 @@ function PiggyView({ id, onClose, onEdit }: { id: string; onClose: () => void; o
         ['Previsione', i.eta],
         ['Prossimo versamento', i.left <= 0 || g.quota <= 0 ? '—' : `${dateLabel(nextPayday(db.settings.payDay))} · ${eur(i.quotaNow)}`],
       ]} />
+      {trip && ts && (
+        <div className="card" style={{ background: 'var(--primary-soft)', border: 0, gap: 6 }}>
+          <span className="row" style={{ gap: 8, fontWeight: 700 }}><span className="dot" style={{ background: trip.color }} />Viaggio collegato: {trip.name}</span>
+          <span style={{ fontSize: 14 }}>{ts.spent > 0 ? `Speso finora ${eur(Math.round(ts.spent))}: il salvadanaio ne copre il ${Math.min(100, Math.round((i.saldo / ts.spent) * 100))}%.` : 'Nessuna spesa ancora: quando parti, scegli il viaggio in Nuova spesa.'}</span>
+          {ts.spent > i.saldo && <span className="tiny">Mancano {eur(Math.round(ts.spent - i.saldo))} per coprire tutto con il salvadanaio.</span>}
+          <span className="tiny">Lo trovi in Analisi, scheda Viaggi.</span>
+        </div>
+      )}
       <AddNow left={i.left} onAdd={(v) => up((x) => ({ ...x, deposits: [...x.deposits, addDep(v)] }))} />
       <h3 className="h2" style={{ fontSize: 15 }}>Versamenti</h3>
       <Deposits deps={i.deps} onRemove={(d) => up((x) => ({ ...x, deposits: x.deposits.filter((y) => y.id !== d) }))} />
@@ -491,7 +504,9 @@ function EventForm({ item, onClose }: { item?: Event; onClose: () => void }) {
 }
 
 function PiggyForm({ item, onClose }: { item?: Piggy; onClose: () => void }) {
-  const { setPlan } = useStore();
+  const { db, setPlan } = useStore();
+  const linkedNow = item ? db.plan.trips.find((t) => t.piggyId === item.id)?.id || '' : '';
+  const [link, setLink] = useState<string>(linkedNow);
   const [name, setName] = useState(item?.name || '');
   const [target, setTarget] = useState(item ? String(item.target) : '');
   const [quota, setQuota] = useState(item ? String(item.quota) : '');
@@ -503,17 +518,29 @@ function PiggyForm({ item, onClose }: { item?: Piggy; onClose: () => void }) {
   const save = () => setPlan((p) => {
     const deposits = item?.deposits || (s0 > 0 ? [{ id: uid(), date: iso(new Date()), amount: s0, note: 'Saldo iniziale' }] : []);
     const g: Piggy = { id: item?.id || uid(), name: name.trim(), target: t, quota: Number.isFinite(q) ? q : 0, color, deposits };
-    return { ...p, piggies: item ? p.piggies.map((x) => (x.id === g.id ? g : x)) : [...p.piggies, g] };
+    let trips = p.trips.map((tr) => (tr.piggyId === g.id && tr.id !== link ? { ...tr, piggyId: undefined } : tr));
+    if (link === 'new') trips = [...trips, { id: uid(), name: name.trim().replace(/^viaggio (a|in|per)\s+/i, ''), color, budget: t, done: false, createdAt: new Date().toISOString(), piggyId: g.id }];
+    else if (link) trips = trips.map((tr) => (tr.id === link ? { ...tr, piggyId: g.id, budget: tr.budget || t } : tr));
+    return { ...p, piggies: item ? p.piggies.map((x) => (x.id === g.id ? g : x)) : [...p.piggies, g], trips };
   });
+  const freeTrips = db.plan.trips.filter((tr) => !tr.done && (!tr.piggyId || tr.piggyId === item?.id));
   return (
     <FormShell title={item ? 'Modifica salvadanaio' : 'Nuovo salvadanaio'} onClose={onClose} onSave={save} canSave={!!name.trim() && t > 0}
-      onDelete={item ? () => setPlan((p) => ({ ...p, piggies: p.piggies.filter((x) => x.id !== item.id) })) : undefined}>
+      onDelete={item ? () => setPlan((p) => ({ ...p, piggies: p.piggies.filter((x) => x.id !== item.id), trips: p.trips.map((tr) => (tr.piggyId === item.id ? { ...tr, piggyId: undefined } : tr)) })) : undefined}>
       <label className="label">Nome<input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Es. Viaggio a Lanzarote" /></label>
       <div className="grid2">
         <label className="label">Obiettivo<input className="input num" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="€" /></label>
         <label className="label">Quota al mese<input className="input num" inputMode="decimal" value={quota} onChange={(e) => setQuota(e.target.value)} placeholder="€" /></label>
       </div>
       {!item && <label className="label">Hai già qualcosa da parte? (facoltativo)<input className="input num" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="€" /></label>}
+      <label className="label">È per un viaggio?
+        <select className="input" value={link} onChange={(e) => setLink(e.target.value)}>
+          <option value="">No</option>
+          {freeTrips.map((tr) => <option key={tr.id} value={tr.id}>Collega a: {tr.name}</option>)}
+          <option value="new">Sì, crea anche il viaggio</option>
+        </select>
+      </label>
+      {link && <span className="tiny">Nel viaggio vedrai quanto hai messo da parte e quanto hai speso. {link === 'new' ? 'Il budget del viaggio sarà l’obiettivo del salvadanaio.' : ''}</span>}
       <span style={{ fontSize: 13, fontWeight: 600 }}>Colore</span>
       <ColorPick value={color} onChange={setColor} />
     </FormShell>
