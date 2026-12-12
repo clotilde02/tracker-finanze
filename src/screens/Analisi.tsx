@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { monthAnalysis, shortDate, tripStats, tripTips, yearAnalysis } from '../analysis';
+import { monthAnalysis, tripRange, tripStats, tripStatus, tripTips, yearAnalysis, type TripStatus } from '../analysis';
 import { dayLabel, eur, PASTELS, parseAmount, uid, type Trip } from '../model';
 import { useStore, useTxs } from '../store';
 import { piggyInfo } from '../plan';
@@ -235,45 +235,87 @@ function Kpi({ label, value, note, bg }: { label: string; value: string; note: s
 function Viaggi() {
   const { db } = useStore();
   const txs = useTxs();
-  const [filter, setFilter] = useState<'tutti' | 'corso' | 'conclusi'>('tutti');
+  const [filter, setFilter] = useState<'tutti' | TripStatus>('tutti');
   const [open, setOpen] = useState<string | null>(null);
   const [edit, setEdit] = useState<Trip | 'new' | null>(null);
-  const trips = db.plan.trips.filter((t) => filter === 'tutti' || (filter === 'corso' ? !t.done : t.done));
-  const all = db.plan.trips.map((t) => ({ t, s: tripStats(db, txs, t) }));
+  const order: Record<TripStatus, number> = { programmato: 0, corso: 1, concluso: 2 };
+  const all = db.plan.trips.map((t) => { const s = tripStats(db, txs, t); return { t, s, st: tripStatus(t, new Date(), s.list.length > 0) }; })
+    .sort((a, b) => order[a.st.status] - order[b.st.status] || (a.st.status === 'programmato' ? a.st.days - b.st.days : (b.s.end || '').localeCompare(a.s.end || '')));
+  const shown = all.filter((x) => filter === 'tutti' || x.st.status === filter);
   const total = all.reduce((a, x) => a + x.s.spent, 0);
+  const withSpend = all.filter((x) => x.s.spent > 0);
   const voci = new Map<string, number>();
   for (const x of all) for (const v of x.s.voci) voci.set(v.name, (voci.get(v.name) || 0) + v.v);
   const vociList = [...voci.entries()].sort((a, b) => b[1] - a[1]);
+  const yearStr = String(new Date().getFullYear());
+  const yearOut = txs.filter((t) => t.kind === 'out' && t.date.startsWith(yearStr)).reduce((a, t) => a + t.amount, 0);
+  const yearTrips = txs.filter((t) => t.kind === 'out' && t.tripId && t.date.startsWith(yearStr)).reduce((a, t) => a + t.amount, 0);
+  const count = (k: TripStatus) => all.filter((x) => x.st.status === k).length;
 
   return (
     <>
-      <div className="card" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}><span className="small">Speso in viaggi</span><span className="num" style={{ fontSize: 28, fontWeight: 800 }}>{eur(Math.round(total))}</span><span className="tiny">{db.plan.trips.length} {db.plan.trips.length === 1 ? 'viaggio' : 'viaggi'}</span></span>
-        <button className="btn small" onClick={() => setEdit('new')}>+ Nuovo viaggio</button>
+      <div className="card">
+        <div className="between" style={{ alignItems: 'flex-end' }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}><span className="small">Speso in viaggi</span><span className="num" style={{ fontSize: 28, fontWeight: 800 }}>{eur(Math.round(total))}</span></span>
+          <button className="btn small" onClick={() => setEdit('new')}>+ Nuovo viaggio</button>
+        </div>
+        {withSpend.length > 0 && (
+          <div style={{ display: 'flex', height: 12, borderRadius: 12, overflow: 'hidden', gap: 3 }}>
+            {withSpend.map((x) => <span key={x.t.id} title={x.t.name} style={{ flex: x.s.spent, background: x.t.color }} />)}
+          </div>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, borderTop: '1px solid #F1ECF5', paddingTop: 10 }}>
+          <span style={{ display: 'flex', flexDirection: 'column' }}><span className="tiny">Viaggi</span><b className="num" style={{ fontSize: 17 }}>{all.length}</b></span>
+          <span style={{ display: 'flex', flexDirection: 'column' }}><span className="tiny">Media a viaggio</span><b className="num" style={{ fontSize: 17 }}>{withSpend.length ? eur(Math.round(total / withSpend.length)) : '—'}</b></span>
+          <span style={{ display: 'flex', flexDirection: 'column' }}><span className="tiny">Sul totale {yearStr}</span><b className="num" style={{ fontSize: 17 }}>{yearOut ? pct(yearTrips / yearOut) : '—'}</b></span>
+        </div>
       </div>
       <div className="pills">
-        {([['tutti', 'Tutti'], ['corso', 'In corso'], ['conclusi', 'Conclusi']] as const).map(([k, l]) => <button key={k} className={`pill ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}</button>)}
+        {([['tutti', 'Tutti', all.length], ['programmato', 'Programmati', count('programmato')], ['corso', 'In corso', count('corso')], ['concluso', 'Conclusi', count('concluso')]] as const).map(([k, l, n]) => (
+          <button key={k} className={`pill ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{n ? ` · ${n}` : ''}</button>
+        ))}
       </div>
-      {trips.length === 0 && <div className="card empty">{db.plan.trips.length ? 'Nessun viaggio qui.' : 'Crea un viaggio, poi quando aggiungi una spesa scegli il viaggio: qui vedi quanto ti è costato, voce per voce.'}</div>}
+      {shown.length === 0 && <div className="card empty">{all.length ? 'Nessun viaggio qui.' : 'Crea un viaggio, poi quando aggiungi una spesa scegli il viaggio: qui vedi quanto ti è costato, voce per voce.'}</div>}
       <div className="agrid">
-        {trips.map((t) => {
-          const s = tripStats(db, txs, t);
+        {shown.map(({ t, s, st }) => {
           const isOpen = open === t.id;
+          const range = tripRange(t.start || s.start, t.end || s.end);
+          const nights = s.days > 1 ? `${s.days - 1} ${s.days - 1 === 1 ? 'notte' : 'notti'}` : '';
+          const g = db.plan.piggies.find((x) => x.id === t.piggyId);
+          const gi = g ? piggyInfo(g, db.settings.payDay) : null;
+          const badge = { programmato: ['#F1EEFC', 'var(--primary)'], corso: ['#C6EBD9', '#1F5A42'], concluso: ['#EFEAF6', 'var(--muted)'] }[st.status];
           return (
             <div key={t.id} className="card" style={{ gap: 10 }}>
               <button onClick={() => setOpen(isOpen ? null : t.id)} style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span className="between" style={{ width: '100%' }}>
-                  <span className="row" style={{ gap: 10 }}><span className="tile" style={{ background: t.color, width: 36, height: 36, borderRadius: 12 }} />
-                    <span style={{ display: 'flex', flexDirection: 'column' }}><b style={{ fontSize: 16 }}>{t.name}</b><span className="tiny">{s.start ? `${shortDate(s.start)} – ${shortDate(s.end)} · ${s.days} ${s.days === 1 ? 'giorno' : 'giorni'}` : 'nessuna spesa ancora'}{t.done ? ' · concluso' : ''}</span></span></span>
-                  <span className="num" style={{ fontSize: 18, fontWeight: 800 }}>{eur(Math.round(s.spent))}</span>
+                <span className="between" style={{ width: '100%', alignItems: 'flex-start' }}>
+                  <span className="row" style={{ gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
+                    <span style={{ width: 14, height: 14, borderRadius: 4, background: t.color, marginTop: 5, flex: 'none' }} />
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                      <b style={{ fontSize: 17 }}>{t.name}</b>
+                      <span className="small">{[range, nights].filter(Boolean).join(' · ') || 'date da definire'}</span>
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 6 }}><span className="num" style={{ fontSize: 18, fontWeight: 800 }}>{eur(Math.round(s.spent))}</span><span style={{ color: 'var(--muted)', transform: isOpen ? 'rotate(90deg)' : 'rotate(-90deg)', display: 'inline-flex' }}><Icon name="back" size={16} /></span></span>
                 </span>
-                {t.budget > 0 && <span className="bar" style={{ height: 6, width: '100%' }}><span style={{ width: pct(Math.min(1, s.spent / t.budget)), background: s.spent > t.budget ? '#EE9C9C' : t.color }} /></span>}
-                {(() => { const g = db.plan.piggies.find((x) => x.id === t.piggyId); if (!g) return null; const gi = piggyInfo(g, db.settings.payDay);
-                  return <span style={{ fontSize: 13, background: g.color, borderRadius: 10, padding: '6px 10px', alignSelf: 'flex-start' }}>Salvadanaio: {eur(gi.saldo)} da parte su {eur(g.target)}{s.spent > 0 ? ` · copre il ${Math.min(100, Math.round((gi.saldo / s.spent) * 100))}% delle spese` : ''}</span>; })()}
-                <span className="tiny">{t.budget > 0 ? (s.left >= 0 ? `${eur(Math.round(s.left))} sotto il budget di ${eur(t.budget)}` : `${eur(Math.round(-s.left))} oltre il budget di ${eur(t.budget)}`) : 'Senza budget'}{s.days ? ` · ${eur(Math.round(s.perDay))} al giorno` : ''}</span>
+                <span style={{ alignSelf: 'flex-start', fontSize: 12, fontWeight: 700, background: badge[0], color: badge[1], borderRadius: 999, padding: '4px 10px' }}>{st.label}</span>
+                {t.budget > 0 && <span className="bar" style={{ height: 8, width: '100%' }}><span style={{ width: pct(Math.min(1, (st.status === 'programmato' && gi ? gi.saldo : s.spent) / t.budget)), background: s.spent > t.budget ? '#EE9C9C' : t.color }} /></span>}
+                {st.status === 'programmato' ? (
+                  <span className="between" style={{ fontSize: 14, width: '100%' }}>
+                    <span className="small">{gi ? `${eur(gi.saldo)} da parte su ${eur(t.budget || g!.target)}` : t.budget ? `Budget ${eur(t.budget)}` : 'Senza budget'}</span>
+                    {gi && <span style={{ fontWeight: 700, color: gi.left <= 0 ? 'var(--green)' : 'var(--primary)' }}>{gi.left <= 0 ? 'Soldi pronti' : `mancano ${eur(gi.left)}`}</span>}
+                  </span>
+                ) : (
+                  <span className="between" style={{ fontSize: 14, width: '100%' }}>
+                    <span className="small">{t.budget > 0 ? `${eur(Math.round(s.spent))} su ${eur(t.budget)} di budget` : s.days ? `${eur(Math.round(s.perDay))} al giorno` : 'Senza budget'}</span>
+                    {t.budget > 0 && <span style={{ fontWeight: 700, color: s.left >= 0 ? 'var(--green)' : 'var(--red)' }}>{s.left >= 0 ? `${eur(Math.round(s.left))} sotto il budget` : `${eur(Math.round(-s.left))} oltre il budget`}</span>}
+                  </span>
+                )}
+                {gi && st.status !== 'programmato' && <span style={{ fontSize: 13, background: g!.color, borderRadius: 10, padding: '6px 10px', alignSelf: 'flex-start' }}>Salvadanaio: {eur(gi.saldo)} da parte{s.spent > 0 ? ` · copre il ${Math.min(100, Math.round((gi.saldo / s.spent) * 100))}% delle spese` : ''}</span>}
               </button>
               {isOpen && (
                 <>
+                  {s.list.length === 0 && <span className="small">{st.status === 'programmato' ? 'Quando parti, scegli il viaggio in Nuova spesa: qui vedrai le spese voce per voce.' : 'Ancora nessuna spesa collegata.'}</span>}
+                  {s.days > 0 && s.list.length > 0 && <span className="small">{eur(Math.round(s.perDay))} al giorno in media</span>}
                   {s.voci.map((v) => (
                     <div key={v.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <div className="between" style={{ fontSize: 13 }}><span>{v.name}</span><span className="num"><b>{eur(v.v)}</b> <span className="tiny">{pct(v.pct)}</span></span></div>

@@ -135,3 +135,25 @@ export function tripTips(db: DB, txs: Tx[]) {
 
 export const shortDate = (s?: string) => { if (!s) return ''; const d = parseISO(s); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`; };
 export { inPeriod, periodFor };
+
+export type TripStatus = 'programmato' | 'corso' | 'concluso';
+/** Stato del viaggio: programmato se parte nel futuro, concluso se l'hai chiuso tu. */
+export function tripStatus(t: Trip, today = new Date(), hasSpend = true) {
+  const td = iso(today);
+  if (t.done) return { status: 'concluso' as TripStatus, label: 'Concluso', days: 0 };
+  if (!t.start && !hasSpend) return { status: 'programmato' as TripStatus, label: 'Programmato · date da definire', days: 9999 };
+  if (t.start && t.start > td) {
+    const days = Math.round((parseISO(t.start).getTime() - parseISO(td).getTime()) / 86400000);
+    return { status: 'programmato' as TripStatus, label: days === 1 ? 'Programmato · parti domani' : `Programmato · parti tra ${days} giorni`, days };
+  }
+  if (t.end && t.end < td) return { status: 'corso' as TripStatus, label: 'È finito? Segnalo come concluso', days: 0 };
+  return { status: 'corso' as TripStatus, label: 'In corso', days: 0 };
+}
+
+/** "9–16 agosto" oppure "29 agosto – 12 settembre" */
+export function tripRange(start?: string, end?: string) {
+  if (!start) return '';
+  const a = parseISO(start), b = parseISO(end || start);
+  if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) return a.getDate() === b.getDate() ? `${a.getDate()} ${MONTHS[a.getMonth()]}` : `${a.getDate()}–${b.getDate()} ${MONTHS[a.getMonth()]}`;
+  return `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]}`;
+}
